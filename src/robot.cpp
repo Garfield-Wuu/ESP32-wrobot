@@ -46,7 +46,7 @@ RobotProtocol::~RobotProtocol()
 
 void RobotProtocol::spinOnce(void)
 {
-    int flag = checkBufRefresh();
+    int flag = checkBufRefresh(); // 对比 _now_buf 和 _old_buf,若有更新，函数返回 1；若无更新，返回 0
     if (flag)
     {
         // UART_WriteBuf(); //这个会将web端的控制信息转成串口协议发出

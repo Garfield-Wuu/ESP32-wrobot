@@ -1,5 +1,3 @@
 {
-    "files.associations": {
-        "cmath": "cpp"
-    }
+    "cmake.sourceDirectory": "D:/esp32/platformio/shibo/Shibo-Robot-PIOProj-main-V2/lib/ArduinoJson"
 }
