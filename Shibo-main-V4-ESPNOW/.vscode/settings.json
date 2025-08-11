@@ -3,6 +3,7 @@
     "files.associations": {
         "istream": "cpp",
         "ostream": "cpp",
-        "algorithm": "cpp"
+        "algorithm": "cpp",
+        "iterator": "cpp"
     }
 }
