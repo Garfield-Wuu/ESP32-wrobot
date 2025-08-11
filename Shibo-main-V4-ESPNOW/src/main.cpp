@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 // Copyright (c) 2024 Mu Shibo
-// Modify by Tommy
+// Modify by Tommy 2025.8.9
 // -----------------------------------------------------------------------------
 
 #include <esp_now.h>
@@ -22,10 +22,10 @@ MagneticSensorI2C sensor1 = MagneticSensorI2C(AS5600_I2C);
 MagneticSensorI2C sensor2 = MagneticSensorI2C(AS5600_I2C);
 
 // PID控制器实例
-PIDController pid_angle(1, 0, 0, 100000, 8);
-PIDController pid_gyro(0.06, 0, 0, 100000, 8);
-PIDController pid_distance(0.5, 0, 0, 100000, 8);
-PIDController pid_speed(0.7, 0, 0, 100000, 8);
+PIDController pid_angle(1, 0, 0, 100000, 8); // pitch角度PID使其趋于零点
+PIDController pid_gyro(0.06, 0, 0, 100000, 8); // 角速度PID使其趋于零点
+PIDController pid_distance(0.5, 0, 0, 100000, 8);// 位移PID使其趋于零点
+PIDController pid_speed(0.7, 0, 0, 100000, 8);// 速度PID使其趋于目标速度
 PIDController pid_yaw_angle(1.0, 0, 0, 100000, 8);
 PIDController pid_yaw_gyro(0.04, 0, 0, 100000, 8);
 PIDController pid_lqr_u(1, 15, 0, 100000, 8);
@@ -43,7 +43,6 @@ void blinkLED();// 定义触发爆闪功能的函数
 WebServer webserver;                               // server服务器
 WebSocketsServer websocket = WebSocketsServer(81); // 定义一个webSocket服务器来处理客户发送的消息
 RobotProtocol rp(20);
-int joystick_value[2];
 
 // STS舵机实例
 SMS_STS sms_sts;
@@ -53,6 +52,12 @@ MPU6050 mpu6050(I2Ctwo);
 
 /************参数定义*************/
 #define pi 3.1415927
+
+// 舵机位置限制参数
+#define SERVO1_MIN 1900 // 舵机1最低 从小车正面看右手
+#define SERVO1_MAX 2400 // 舵机1最高
+#define SERVO2_MIN 2300 // 舵机2最低 从小车正面看左手(注意大小值与舵机1是相反的)
+#define SERVO2_MAX 1800 // 舵机2最高
 
 // LQR自平衡控制器参数
 float LQR_angle = 0;
@@ -87,7 +92,7 @@ float robot_speed_last = 0;    // 记录上一时刻的轮部转速
 int wrobot_move_stop_flag = 0; // 记录摇杆停止的标识
 int jump_flag = 0;             // 跳跃时段标识
 float leg_position_add = 0;    // roll轴平衡控制量
-int uncontrolable = 0;         // 0未倒底，>0说明倒地了，机身倾角过大导致失控
+
 
 
 // 电压检测
@@ -105,6 +110,7 @@ static const adc_unit_t unit = ADC_UNIT_1;
 
 // 定义死区参数
 const int deadZone = 15;
+
 
 typedef struct {
   byte j1PotX;  // 左摇杆X  (0-255)
@@ -124,8 +130,10 @@ typedef struct {
 } JoystickData;
 
 JoystickData remoteData;
-// 定义全局变量，用于记录上次 j1Button 的值
-bool lastButtonAPressed = false;
+
+// 蓝灯爆闪
+bool lastbuttonLB = false;
+
 
 // ESP-NOW接收回调函数
 void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
@@ -145,34 +153,43 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   // Serial.println(remoteData.j2Button);
 
   // 转换摇杆值，范围从 0-255 转到 -100 到 100
+  // roll 左右摇摆
   int convertedJ1PotX = (remoteData.j1PotX - 127.5) * (30.0 / 127.5); // 转到 -30 到 30
-  int convertedJ1PotY = static_cast<int>((1 - remoteData.j1PotY / 255.0) * (60 - 15) + 15); // 转到 60 到 15  y轴取反
+  // 上下高度
+  int convertedJ1PotY = static_cast<int>((1 - remoteData.j1PotY / 255.0) * (60 - 0) + 0); // 转到 60 到 0  y轴取反，这样可以使机身下降
+  // 左右旋转
   int convertedJ2PotX = (remoteData.j2PotX - 127.5) * (100.0 / 127.5); // 转到 -100 到 100
-  int convertedJ2PotY = (remoteData.j2PotY - 127.5) * (100.0 / 127.5) * -1 * 1.2; // 转到 -100 到 100 y轴取反,放大
+  // 速度
+  int convertedJ2PotY = (remoteData.j2PotY - 127.5) * (100.0 / 127.5) * -1 * 1.2; // 转到 -100 到 100 y轴取反,并且放大洗漱
   
-  // 取反按钮值，默认显示 0，按下显示 1
-  int convertedJ1Button = !remoteData.j1Button;
-  int convertedJ2Button = !remoteData.j2Button;
+  // 取反按钮值，使得默认显示 0 false，按下显示 1 true
+  int convertedbuttonLB = !remoteData.buttonLB; // 顶部左
+  int convertedbuttonRB = !remoteData.buttonRB; // 顶部右
 
   // 跳跃
-  if (convertedJ1Button) { // 1=true，0=false
+  if (convertedbuttonRB) { // 1=true，0=false
     wrobot.dir = 5; // 跳跃
   }else{
     wrobot.dir = 4; // 停止
   }
 
   // led蓝灯爆闪
-  if (lastButtonAPressed && !convertedJ2Button) {
+  if (lastbuttonLB && !convertedbuttonLB) {
     blinkLED();
   }
-  // 更新上次 lastButtonAPressed 的值
-  lastButtonAPressed = convertedJ2Button;
+  // 更新上次 lastbuttonRB 的值
+  lastbuttonLB = convertedbuttonLB;
 
   if(abs(convertedJ1PotY) > deadZone) {    // 上下高度 15 ~ 75
     wrobot.height = convertedJ1PotY;
   }else{
     wrobot.height = 0;
   }
+  // Serial.print("convertedJ1PotY:");
+  // Serial.print(convertedJ1PotY);
+  // Serial.print(",wrobot.height:");
+  // Serial.println(wrobot.height);
+
   if(abs(convertedJ1PotX) > deadZone) {    // 左右摇摆 -30 ~ 30
     wrobot.roll  = convertedJ1PotX;
   }else{
@@ -190,34 +207,10 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   }
 }
 
-// 测试舵机
-// const int freq = 50;         // PWM 信号频率
-// const int resolution = 8;    // PWM 分辨率
-// const int MS90SPIN = 4;          // 舵机引脚 从正面看左边
-// const int ledChannel = 0;    // 使用的 LEDC 通道
-
-// void setupMS90S() {
-//   pinMode(MS90SPIN, OUTPUT);                        // 设置 LED 引脚为输出
-//   ledcSetup(ledChannel, freq, resolution);     // 配置 LEDC 通道
-//   ledcAttachPin(MS90SPIN, ledChannel);              // 将引脚分配给通道
-// }
-// // 封装 loop 函数中的代码到新函数
-// void playMS90S() {
-//   ledcWriteTone(ledChannel, 200);  // 0
-//   delay(1000);                     // 延迟 1 秒
-//   ledcWriteTone(ledChannel, 350);  // 90
-//   delay(1000);                     // 延迟 1 秒
-//   ledcWriteTone(ledChannel, 950);  // 180
-//   delay(1000);                     // 延迟 1 秒
-// }
-
-
 void setup()
 {
   Serial.begin(115200);   // 通讯串口
   Serial2.begin(1000000); // 腿部sts舵机
-
-  // setupMS90S(); // 测试舵机
 
   // Wifi初始化
   WiFi_SetAP();
@@ -229,8 +222,8 @@ void setup()
   // ESPNOW协议
   WiFi.mode(WIFI_MODE_STA); // 先设置为STA模式
   delay(100); // 短暂延迟
-  Serial.print("MAC Address: ");
-  Serial.println(WiFi.macAddress());
+  // Serial.print("MAC Address: ");
+  // Serial.println(WiFi.macAddress());
 
     // 初始化ESP-NOW
   WiFi.mode(WIFI_STA);
@@ -240,22 +233,19 @@ void setup()
   }
   esp_now_register_recv_cb(OnDataRecv);
 
-
   // 舵机初始化
-  // 舵机有效行程450
-  // 左侧舵机[2048+12+50,2048+12+450]
-  // 左侧舵机[2048-12-50,2048-12-450]
   sms_sts.pSerial = &Serial2;
   ID[0] = 1;
   ID[1] = 2;
   ACC[0] = 30;
   ACC[1] = 30;
-  Speed[0] = 300;
-  Speed[1] = 300;
-  Position[0] = 2148;
-  Position[1] = 1948;
+  Speed[0] = 400;
+  Speed[1] = 400;
+  Position[0] = 2048;
+  Position[1] = 2048;
   // 舵机(ID1/ID2)以最高速度V=2400步/秒，加速度A=50(50*100步/秒^2)，运行至各自的Position位置
   sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
+  delay(500);
 
   // 电压检测
   adc_calibration_init();
@@ -318,19 +308,9 @@ void setup()
   delay(500);
 }
 
-// 用于判断跌倒方向
-// enum FallDirection {
-//   NOT_FALLEN,
-//   FORWARD_FALL,
-//   BACKWARD_FALL
-// };
-
-// FallDirection fall_direction = NOT_FALLEN;
-
 void loop()
 {
-  // playMS90S(); // 测试舵机
-
+  
   bat_check();        // 电压检测
   web_loop();         // Web数据更新
   mpu6050.update();   // IMU数据更新
@@ -346,48 +326,15 @@ void loop()
   // 将自平衡计算输出转矩赋给电机
   motor1.target = (-0.5) * (LQR_u + YAW_output);
   motor2.target = (-0.5) * (LQR_u - YAW_output);
+  
+  // 查看角度信息, 屁股向后倒 -36度，头向前到底 45度
+  //  Serial.println(LQR_angle)
 
-  // 倒地失控后关闭输出
-  if (abs(LQR_angle) > 25.0f) // 角度大于25度，说明小车倒下了
-  {
-    uncontrolable = 1; // 标记倒地
-    
-    // if (LQR_angle > 25.0f) {
-    //     fall_direction = FORWARD_FALL;
-    // } else if (LQR_angle < -25.0f) {
-    //     fall_direction = BACKWARD_FALL;
-    // }
-
-  }
-  if (uncontrolable != 0) // 倒地，延时200次程序循环，避免失控后继续输出
-  {
-    if (abs(LQR_angle) < 10.0f) // 角度小于10度，说明小车被扶起了
-    {
-      uncontrolable ++; // 倒地后，并被扶起，开始计数
-    }
-    if (uncontrolable > 150) // 倒地被扶起，计数超过150，说明平衡了，标记未倒地
-    {
-      uncontrolable = 0; // 标记未倒地
-      // fall_direction = NOT_FALLEN;
-    }
-    // 还有一种可能，如果倒地，没有被扶起（角度大于10度），uncontrolable 一直等于1
-    // --------未被扶起，向后倒地时的自动爬起逻辑
-    // if (fall_direction == BACKWARD_FALL) {
-    //     // 轮子突然加速向后
-    //     motor1.target = 50.0; // 可根据实际情况调整
-    //     motor2.target = 50.0; // 可根据实际情况调整
-    //     leg_position_add = -10;
-    // } else {
-        // 非向后倒地恢复状态，则关停电机输出
-        motor1.target = 0;
-        motor2.target = 0;
-        leg_position_add = 0;
-    // }
-    // --------未被扶起end
-  }
-
-
-  // uncontrolable == 0 时，才能执行，否则target=0，电机没有输出
+  // 向后倒地 -36度，向前倒地 45度，超出这个区间，或者跳跃中，马达就不要转动了
+  // if(LQR_angle < -40.0f ||  LQR_angle > 55.0f || jump_flag > 1  ) {
+  //   motor1.target = 0;
+  //   motor2.target = 0;
+  // }
 
   // 迭代计算FOC相电压
   motor1.loopFOC();
@@ -396,7 +343,6 @@ void loop()
   // 设置轮部电机输出
   motor1.move();
   motor2.move();
-
 } // -----------------  void loop()
 
 // lqr自平衡控制
@@ -407,7 +353,7 @@ void lqr_balance_loop()
   // angle_control , gyro_control , distance_control , speed_control : lqr 控制参数
   
   // LQR平衡算式，实际使用中为便于调参，讲算式分解为4个P控制，采用PIDController方法在commander中实时调试
-  // QR_u = LQR_k1*(LQR_angle - angle_zeropoint) 
+  // LQR_u = LQR_k1*(LQR_angle - angle_zeropoint) 
         // + LQR_k2*LQR_gyro 
         // + LQR_k3*(LQR_distance - distance_zeropoint) 
         // + LQR_k4*LQR_speed;
@@ -419,7 +365,18 @@ void lqr_balance_loop()
   LQR_speed = (-0.5) * (motor1.shaft_velocity + motor2.shaft_velocity); 
   LQR_angle = (float)mpu6050.getAngleY(); // pitch 角度，向前倒正数，向后倒负数
   LQR_gyro = (float)mpu6050.getGyroY(); // pitch 角速度
-  // Serial.println(LQR_distance);
+
+  // 如果刚开机，车轮不动的，shaft_angle和shaft_velocity 都是零
+  // LQR_distance 和 LQR_speed都是零
+  // Serial.print("LQR_distance:");
+  // Serial.print(LQR_distance);
+  // Serial.print(",LQR_speed:");
+  // Serial.print(LQR_speed);
+  // Serial.print(",LQR_angle:");
+  // Serial.print(LQR_angle);
+  // Serial.print(",LQR_gyro:");
+  // Serial.print(LQR_gyro);
+
 
   // 计算pitch的角度和角速度的pid控制值
   // 实际pitch角度与零点的差值，目标值是零
@@ -429,26 +386,14 @@ void lqr_balance_loop()
   // 通过 PID 控制器对角速度进行处理，得到角速度控制量
   gyro_control = pid_gyro(LQR_gyro);
 
-  // 零点找平时需要的日志输出
-  // {
-  //   static int time_temp = 0;
-  //   if (time_temp > 35)
-  //   {
-  //     Serial.println(LQR_angle);
-  //     time_temp = 0;
-  //   }
-  //   else
-  //     time_temp++;
-  // }
-
   // 运动细节优化处理
   if (wrobot.joyy != 0) // 有前后方向运动指令时的处理
   {
     distance_zeropoint = LQR_distance; // 位移零点重置
     pid_lqr_u.error_prev = 0;          // 输出积分清零
   }
-
-  if ((wrobot.joyx_last != 0 && wrobot.joyx == 0) || (wrobot.joyy_last != 0 && wrobot.joyy == 0)) // 运动指令复零时的原地停车处理
+  // joyy=0，没有输出前后运动，但是小车可能被推动，运动指令复零时的原地停车处理
+  if ((wrobot.joyx_last != 0 && wrobot.joyx == 0) || (wrobot.joyy_last != 0 && wrobot.joyy == 0)) 
   {
     wrobot_move_stop_flag = 1;
   }
@@ -486,11 +431,11 @@ void lqr_balance_loop()
   {
     // 当轮部未离地时，LQR_u 包含:角度控制量、角速度控制量、位移控制量和速度控制量，以实现完整的自平衡控制
     LQR_u = angle_control + gyro_control + distance_control + speed_control;
-    // 计算得到LQR_u在loop()函数中在几个子loop执行完，被motor1执行
+    // 计算得到LQR_u在loop()函数中在几个子loop执行完，被motor1和motor2执行
     
   }
 
-  // 触发条件：遥控器无信号输入、轮部位移控制正常介入、不处于跳跃后的恢复时期
+  // 触发条件：遥控器无信号输入joyy=0、轮部位移控制正常介入distance_ctl<4、不处于跳跃后的恢复时期jump_flag=0
   if (abs(LQR_u) < 5 && wrobot.joyy == 0 && abs(distance_control) < 4 && (jump_flag == 0))
   {
 
@@ -521,13 +466,34 @@ void lqr_balance_loop()
   {
     pid_speed.P = 0.5;
   }
-  
+
+  // 平衡控制参数自适应
+// if (wrobot.height >= 32 && wrobot.height <= 80) { // 假设有效高度范围32-80cm
+//     // 线性插值公式：P = P_max - (height - height_min)*(P_max - P_min)/(height_max - height_min)
+//     pid_speed.P = 0.7f - (wrobot.height - 32.0f) * (0.7f - 0.5f) / (80.0f - 32.0f);
+//     // pid_speed.P = 0.5f + 0.2f * exp(-0.05f * (wrobot.height - 32.0f)); // 非线性曲线
+//     pid_speed.P = constrain(pid_speed.P, 0.5f, 0.7f); // 限制在0.5-0.7范围
+// } else {
+//     pid_speed.P = 0.5f; // 超出范围使用默认值
+// }
+
 }
 
 // 腿部动作控制（舵机）
 void leg_loop()
 {
+
+  // 倒地时强制腿部收缩
+  if (LQR_angle < -36.0f ||  LQR_angle > 45.0f) 
+  {
+      Position[0] = SERVO1_MIN;
+      Position[1] = SERVO2_MIN;
+      sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
+      return; // 跳过后续控制
+  }
+
   jump_loop();
+
   if (jump_flag == 0) // 不处于跳跃状态
   {
     // 舵机加速度
@@ -537,87 +503,103 @@ void leg_loop()
     // 舵机速度
     // Speed[0] = 200;
     // Speed[1] = 200;
-    Speed[0] = 300;
-    Speed[1] = 300;
+    Speed[0] = 350;
+    Speed[1] = 350;
     float roll_angle = (float)mpu6050.getAngleX() + 2.0;
-    leg_position_add = pid_roll_angle(lpf_roll(roll_angle)); // test
+    leg_position_add = pid_roll_angle(lpf_roll(roll_angle));
 
     int roll_offset = wrobot.roll;
     int left_height, right_height;
 
-    // 新增转弯逻辑
-    if (wrobot.joyx > 10) { // 向右转弯
-      left_height = wrobot.height + wrobot.joyx * 0.1;  // 左腿抬高
-      right_height = wrobot.height;
-    
-    } else if (wrobot.joyx < -10) { // 向左转弯
+    // Serial.print("roll_offset: ");
+    // Serial.println(roll_offset);
+
+    // 如果控制了 roll 角度，则调整左右脚的高度
+    // 计算三角函数值
+    float angleRad = abs(roll_offset) * (pi / 180.0); // 将角度转换为弧度
+    float heightAdjust = 30 * sin(angleRad); // 小车宽度的一半是30毫米，抬高的高度是30毫米*sin(弧度)
+    float RollOffset = 18; // 所以水平高度需要加上调整高度，否则向下倾斜无法向下了
+    if (roll_offset > 10) {
+      // 正数，左脚高度 60，右脚高度 40
+      // 因为车身高度最小32，所以水平高度需要加上调整高度15，否则线下倾斜无法向下了
+      left_height = wrobot.height + RollOffset + heightAdjust;
+      right_height = wrobot.height + RollOffset - heightAdjust;
+      leg_position_add = 0; // 不使用roll角度 pid计算
+    } else if (roll_offset < -10) {
+      // 负数，左脚高度 40，右脚高度 60
+      left_height = wrobot.height + RollOffset - heightAdjust;
+      right_height = wrobot.height + RollOffset + heightAdjust;
+      leg_position_add = 0;
+    } else { // 未控制 roll 角度
+      // roll 为 0，左右恢复到同一高度
       left_height = wrobot.height;
-      right_height = wrobot.height - wrobot.joyx * 0.1;   // 右腿抬高
-    
-    } else { // 正常情况
-
-      // Serial.print("roll_offset: ");
-      // Serial.println(roll_offset);
-
-      // 如果控制了 roll 角度，则调整左右脚的高度
-      // 计算三角函数值
-      float angleRad = abs(roll_offset) * (pi / 180.0); // 将角度转换为弧度
-      float heightAdjust = 30 * sin(angleRad); // 小车宽度的一半是30毫米，抬高的高度是30毫米*sin(弧度)
-      float RollOffset = 18; // 所以水平高度需要加上调整高度，否则线下倾斜无法向下了
-      if (roll_offset > 10) {
-        // 正数，左脚高度 60，右脚高度 40
-        // 因为车身高度最小32，所以水平高度需要加上调整高度15，否则线下倾斜无法向下了
-        left_height = wrobot.height + RollOffset + heightAdjust;
-        right_height = wrobot.height + RollOffset - heightAdjust;
+      right_height = wrobot.height;
+      // 没有人为控制roll角度，leg_position_add根据mpu6050 roll值 进行pid计算得到，以保持小车机身平稳
+      // 但如果小车倒地，则不需要keep roll角度,否则小车倒在地上，1个脚长，1个脚短，很难看
+      if (abs(LQR_angle) > 25.0f) 
+      {
         leg_position_add = 0;
-      } else if (roll_offset < -10) {
-        // 负数，左脚高度 40，右脚高度 60
-        left_height = wrobot.height + RollOffset - heightAdjust;
-        right_height = wrobot.height + RollOffset + heightAdjust;
-        leg_position_add = 0;
-      } else { // 未控制 roll 角度
-        // roll 为 0，左右恢复到同一高度
-        left_height = wrobot.height;
-        right_height = wrobot.height;
       }
     }
 
+
     // 根据新的高度计算舵机位置
-    // 左 = 0，右 = 1
-    // 2048是舵机中间位置，12是微调偏移量，8,4是系数，32是默认高度，最高80，最低32
-    Position[0] = 2048 + 12 + 8.4 * (left_height - 32) - leg_position_add; 
+    // id 1 [0] 正面看右手，id 2 正面看左手 [1]
+    // 舵机id 1：1900（机身最矮）  2400（机身最高）2400-1900=500
+    // 舵机id 2：2300（机身最矮）  1800（机身最高）2300-1800=500
+    // 2048是舵机中间位置，12是微调偏移量，8.4是系数，32是默认高度，最高80，最低32
+    Position[0] = 2048 + 12 + 8.4 * (left_height - 32) - leg_position_add;
     Position[1] = 2048 - 12 - 8.4 * (right_height - 32) - leg_position_add;
+    // Position[0] = 2048 + 12 + 8.4 * (left_height - 52) - leg_position_add;  // -52 机身下降20
+    // Position[1] = 2048 - 12 - 8.4 * (right_height - 52) - leg_position_add;
+    // Position[0] = 2048 + 12 + 8.4 * (left_height - 0) - leg_position_add; // 不减32 机身高度默认抬高32
+    // Position[1] = 2048 - 12 - 8.4 * (right_height - 0) - leg_position_add;
+
+    // Serial.print("left_height: ");
+    // Serial.print(left_height);
+    // Serial.print(", right_height: ");
+    // Serial.print(right_height);
+    // Serial.print(", leg_position_add: ");
+    // Serial.println(leg_position_add);
+
 
     // 限制舵机位置范围
-    if (Position[0] < 2110)
-      Position[0] = 2110;
-    else if (Position[0] > 2510)
-      Position[0] = 2510;
-    if (Position[1] < 1586)
-      Position[1] = 1586;
-    else if (Position[1] > 1986)
-      Position[1] = 1986;
+    if (Position[0] < SERVO1_MIN) // 舵机1最低
+      Position[0] = SERVO1_MIN;
+    else if (Position[0] > SERVO1_MAX) // 舵机1最高
+      Position[0] = SERVO1_MAX;
 
+    if (Position[1] > SERVO2_MIN) // 舵机2最低（和舵机1方向是反的）
+      Position[1] = SERVO2_MIN;
+    else if (Position[1] < SERVO2_MAX) // 舵机2最高
+      Position[1] = SERVO2_MAX;
+    
+    // Position[0] = constrain(Position[0], SERVO1_MIN, SERVO1_MAX);
+    // Position[1] = constrain(Position[1], SERVO2_MAX, SERVO2_MIN); // 注意参数顺序
+    
     sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
   }
 }
 
 // 跳跃控制
 void jump_loop()
-{ // 5=JUMP,4=STOP 上次动作是跳跃，本次是停止，才开始跳，可能连续发送了很多5跳跃指令，只执行最后一次
+{ // 5=JUMP,4=STOP 上次动作是跳跃5，本次是停止0，才开始跳，因为可能连续发送了很多5跳跃指令，只执行最后一次
+  // 跳跃，腿部以最快速度伸到最长
   if ((wrobot.dir_last == 5) && (wrobot.dir == 4) && (jump_flag == 0))
-  {
+  { // 跳跃开始
     ACC[0] = 0;
     ACC[1] = 0;
     Speed[0] = 0;
     Speed[1] = 0;
-    Position[0] = 2048 + 12 + 8.4 * (60 - 32); // 原来80 降低腿部高度，即车重心
-    Position[1] = 2048 - 12 - 8.4 * (60 - 32);
+    // Position[0] = 2048 + 12 + 8.4 * (60 - 32); // 值越大，腿伸的越长，原来80 改为60降低腿部高度，即车重心
+    // Position[1] = 2048 - 12 - 8.4 * (60 - 32);
+    Position[0] = SERVO1_MAX; 
+    Position[1] = SERVO2_MAX;
     sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
 
     jump_flag = 1;
   }
-  if (jump_flag > 0) // 对应上面设置 jump_flag = 1;
+  if (jump_flag > 0) // 跳跃中，腿部缩起来，等待30帧，对应上面设置 jump_flag = 1;
   {
     jump_flag++;
     if ((jump_flag > 30) && (jump_flag < 35))

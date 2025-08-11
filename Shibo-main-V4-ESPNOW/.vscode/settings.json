@@ -1,0 +1,8 @@
+{
+    "cmake.sourceDirectory": "D:/esp32/platformio/shibo/Shibo-main-V4-ESPNOW/lib/ArduinoJson/extras/tests/JsonSerializer",
+    "files.associations": {
+        "istream": "cpp",
+        "ostream": "cpp",
+        "algorithm": "cpp"
+    }
+}
