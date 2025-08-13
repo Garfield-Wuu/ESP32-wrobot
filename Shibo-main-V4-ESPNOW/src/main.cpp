@@ -37,7 +37,7 @@ LowPassFilter lpf_joyy(0.2);
 LowPassFilter lpf_zeropoint(0.1);
 LowPassFilter lpf_roll(0.3);
 
-void blinkLED();// 定义触发爆闪功能的函数
+void blink_loop();// 定义触发爆闪功能的函数
 
 // WebServer实例
 WebServer webserver;                               // server服务器
@@ -70,7 +70,7 @@ float speed_control = 0;
 float distance_control = 0;
 float LQR_u = 0;
 float angle_zeropoint = 5;  // 俯仰角度，向前到正，向后倒负
-float distance_zeropoint = 1; // 轮部位移零点偏置，默认1，可以通电后就自动起立
+float distance_zeropoint = 0; // 轮部位移零点偏置
 
 // YAW轴控制数据
 float YAW_gyro = 0;
@@ -92,8 +92,7 @@ float robot_speed_last = 0;    // 记录上一时刻的轮部转速
 int wrobot_move_stop_flag = 0; // 记录摇杆停止的标识
 int jump_flag = 0;             // 跳跃时段标识
 float leg_position_add = 0;    // roll轴平衡控制量
-
-
+volatile uint8_t blink_flag = 0; // 全局闪烁控制标志
 
 // 电压检测
 uint16_t bat_check_num = 0;
@@ -132,25 +131,11 @@ JoystickData remoteData;
 // 蓝灯爆闪
 bool lastbuttonLB = false;
 
-
 // ESP-NOW接收回调函数
 void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   memcpy(&remoteData, incomingData, sizeof(remoteData));
 
-  // Serial.print("j1PotX: ");
-  // Serial.print(remoteData.j1PotX);
-  // Serial.print(", j1PotY: ");
-  // Serial.print(remoteData.j1PotY);
-  // Serial.print(", j2PotX: ");
-  // Serial.print(remoteData.j2PotX);
-  // Serial.print(", j2PotY: ");
-  // Serial.print(remoteData.j2PotY);
-  // Serial.print(", j1Button: ");
-  // Serial.print(remoteData.j1Button);
-  // Serial.print(", j2Button: ");
-  // Serial.println(remoteData.j2Button);
-
-  // 转换摇杆值，范围从 0-255 转到 -100 到 100
+  // 摇杆输出范围0-255，转换到 -100 到 100
   // roll 左右摇摆
   int convertedJ1PotX = (remoteData.j1PotX - 127.5) * (30.0 / 127.5); // 转到 -30 到 30
   // 上下高度
@@ -168,12 +153,14 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   if (convertedbuttonRB) { // 1=true，0=false
     wrobot.dir = 5; // 跳跃
   }else{
-    wrobot.dir = 4; // 停止
+    wrobot.dir = 4; // 不跳跃
   }
 
   // led蓝灯爆闪
   if (lastbuttonLB && !convertedbuttonLB) {
-    blinkLED();
+    blink_flag = 1;
+  }else{
+    blink_flag = 0;
   }
   // 更新上次 lastbuttonRB 的值
   lastbuttonLB = convertedbuttonLB;
@@ -183,10 +170,6 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   }else{
     wrobot.height = 0;
   }
-  // Serial.print("convertedJ1PotY:");
-  // Serial.print(convertedJ1PotY);
-  // Serial.print(",wrobot.height:");
-  // Serial.println(wrobot.height);
 
   if(abs(convertedJ1PotX) > deadZone) {    // 左右摇摆 -30 ~ 30
     wrobot.roll  = convertedJ1PotX;
@@ -218,13 +201,13 @@ void setup()
   websocket.onEvent(webSocketEventCallback);
 
   // ESPNOW协议
-  WiFi.mode(WIFI_MODE_STA); // 先设置为STA模式
-  delay(100); // 短暂延迟
+  // WiFi.mode(WIFI_MODE_STA); // 先设置为STA模式
+  // delay(100); // 短暂延迟
   // Serial.print("MAC Address: ");
   // Serial.println(WiFi.macAddress());
 
-    // 初始化ESP-NOW
-  WiFi.mode(WIFI_STA);
+  // 初始化ESP-NOW
+  // WiFi.mode(WIFI_STA);
   if (esp_now_init() != ESP_OK) {
     Serial.println("Error initializing ESP-NOW");
     return;
@@ -343,9 +326,9 @@ void loop()
 } // -----------------  void loop()
 
 // lqr自平衡控制
-// uint8_t k=0;
 void lqr_balance_loop()
 {
+
   // LQR_distance,LQR_speed,LQR_angle,LQR_gyro 通过编码器或者mpu实际测得
   // angle_zeropoint，distance_zeropoint 角度零点和位置零点（在理想平衡状态下俯仰角度和位移目标值），用于和实际值做差，得到控制
   // angle_control , gyro_control , distance_control , speed_control : lqr 控制参数
@@ -469,22 +452,6 @@ void lqr_balance_loop()
     pid_speed.P = 0.5;
   }
 
-  // if(k==100)
-  // {
-  //   k=0;
-  //   Serial.print("LQR_u:"); //LQR_u = angle_control + gyro_control + distance_control + speed_control
-  //   Serial.print(LQR_u);
-  //   Serial.print(",angle:");
-  //   Serial.print(angle_control);
-  //   Serial.print(",gyro:");
-  //   Serial.print(gyro_control);
-  //   Serial.print(",distance:");
-  //   Serial.print(distance_control);
-  //   Serial.print(",speed:");
-  //   Serial.println(speed_control);
-  // }
-  // k++;
-
 }
 
 // 腿部动作控制（舵机）
@@ -586,7 +553,7 @@ void leg_loop()
 
 // 跳跃控制
 void jump_loop()
-{ // 5=JUMP,4=STOP 上次动作是跳跃5，本次是停止0，才开始跳，因为可能连续发送了很多5跳跃指令，只执行最后一次
+{ // dir: 4 = STOP, 5 = jump 上次动作是跳跃5，本次是停止4，才开始跳，因为可能连续发送了很多5跳跃指令，只执行最后一次
   // 跳跃，腿部以最快速度伸到最长
   if ((wrobot.dir_last == 5) && (wrobot.dir == 4) && (jump_flag == 0))
   { // 跳跃开始
@@ -748,13 +715,17 @@ void bat_check()
 }
 
 // 封装LED闪烁函数
-void blinkLED() {
-  const int flashInterval = 200; // 闪烁间隔时间，单位毫秒
-  const int flashTimes = 2;      // 闪烁次数
-  for (int i = 0; i < flashTimes; ++i) {
-    digitalWrite(LED_BAT, LOW); // 熄灭LED
-    delay(flashInterval);
-    digitalWrite(LED_BAT, HIGH); // 点亮LED
-    delay(flashInterval);
+void blink_loop() {
+  if (blink_flag )
+  {
+    const int flashInterval = 200; // 闪烁间隔时间，单位毫秒
+    const int flashTimes = 2;      // 闪烁次数
+    for (int i = 0; i < flashTimes; ++i) {
+        digitalWrite(LED_BAT, LOW); // 熄灭LED
+        delay(flashInterval);
+        digitalWrite(LED_BAT, HIGH); // 点亮LED
+        delay(flashInterval);
+    }
   }
+
 }

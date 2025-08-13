@@ -4,6 +4,7 @@
         "istream": "cpp",
         "ostream": "cpp",
         "algorithm": "cpp",
-        "iterator": "cpp"
+        "iterator": "cpp",
+        "random": "cpp"
     }
 }

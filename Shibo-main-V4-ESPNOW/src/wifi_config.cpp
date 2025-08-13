@@ -14,8 +14,18 @@ void WiFi_SetAP(void)
   WiFi.mode(WIFI_AP);
   WiFi.softAPConfig(AP_IP, AP_GATEWAY, AP_SUBNET);
   WiFi.softAP(AP_SSID, AP_PSW);
-  // Serial.println();
-  // Serial.print("AP IP address = ");
-  // Serial.println(WiFi.softAPIP());
+  
+  // 启动 AP 并添加调试信息
+  // if(WiFi.softAP(AP_SSID, AP_PSW)) {
+  //   Serial.println("AP Created Successfully!");
+  //   Serial.print("SSID: ");
+  //   Serial.println(AP_SSID);
+  //   Serial.print("IP Address: ");
+  //   Serial.println(WiFi.softAPIP());
+  //   Serial.print("MAC Address: ");
+  //   Serial.println(WiFi.softAPmacAddress());
+  // } else {
+  //   Serial.println("AP Creation Failed!");
+  // }
 }
 

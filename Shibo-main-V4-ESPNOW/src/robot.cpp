@@ -113,26 +113,6 @@ void RobotProtocol::parseBasic(StaticJsonDocument<300> &doc)
             _now_buf[3] = JUMP;
             wrobot.dir = JUMP;
         }
-        // else if (dir == "forward")
-        // {
-        //     _now_buf[3] = FORWARD;
-        //     wrobot.dir = FORWARD;
-        // }
-        // else if (dir == "back")
-        // {
-        //     _now_buf[3] = BACK;
-        //     wrobot.dir = BACK;
-        // }
-        // else if (dir == "left")
-        // {
-        //     _now_buf[3] = LEFT;
-        //     wrobot.dir = LEFT;
-        // }
-        // else if (dir == "right")
-        // {
-        //     _now_buf[3] = RIGHT;
-        //     wrobot.dir = RIGHT;
-        // }
         else
         {
             _now_buf[3] = STOP;
@@ -155,30 +135,6 @@ void RobotProtocol::parseBasic(StaticJsonDocument<300> &doc)
         _now_buf[5] = 1;
     }
     _now_buf[6] = abs(roll);
-
-    // int linear = doc["linear"];
-    // wrobot.linear = linear;
-    // if (linear >= 0)
-    // {
-    //     _now_buf[7] = 0;
-    // }
-    // else
-    // {
-    //     _now_buf[7] = 1;
-    // }
-    // _now_buf[8] = abs(linear);
-
-    // int angular = doc["angular"];
-    // wrobot.angular = angular;
-    // if (angular >= 0)
-    // {
-    //     _now_buf[9] = 0;
-    // }
-    // else
-    // {
-    //     _now_buf[9] = 1;
-    // }
-    // _now_buf[10] = abs(angular);
 
     int stable = doc["stable"];
     wrobot.go = stable;
