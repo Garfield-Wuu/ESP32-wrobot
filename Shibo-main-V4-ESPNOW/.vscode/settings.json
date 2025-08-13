@@ -5,6 +5,8 @@
         "ostream": "cpp",
         "algorithm": "cpp",
         "iterator": "cpp",
-        "random": "cpp"
+        "random": "cpp",
+        "atomic": "cpp",
+        "cstdint": "cpp"
     }
 }

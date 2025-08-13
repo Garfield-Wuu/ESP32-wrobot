@@ -37,8 +37,6 @@ LowPassFilter lpf_joyy(0.2);
 LowPassFilter lpf_zeropoint(0.1);
 LowPassFilter lpf_roll(0.3);
 
-void blink_loop();// 定义触发爆闪功能的函数
-
 // WebServer实例
 WebServer webserver;                               // server服务器
 WebSocketsServer websocket = WebSocketsServer(81); // 定义一个webSocket服务器来处理客户发送的消息
@@ -92,7 +90,6 @@ float robot_speed_last = 0;    // 记录上一时刻的轮部转速
 int wrobot_move_stop_flag = 0; // 记录摇杆停止的标识
 int jump_flag = 0;             // 跳跃时段标识
 float leg_position_add = 0;    // roll轴平衡控制量
-volatile uint8_t blink_flag = 0; // 全局闪烁控制标志
 
 // 电压检测
 uint16_t bat_check_num = 0;
@@ -158,9 +155,7 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
 
   // led蓝灯爆闪
   if (lastbuttonLB && !convertedbuttonLB) {
-    blink_flag = 1;
-  }else{
-    blink_flag = 0;
+    blinkLed(); // 不能写在loop中，会阻断legloop，小车会倒下
   }
   // 更新上次 lastbuttonRB 的值
   lastbuttonLB = convertedbuttonLB;
@@ -297,6 +292,7 @@ void loop()
   lqr_balance_loop(); // lqr自平衡控制，更新LQR_u
   yaw_loop();         // yaw轴转向控制，更新YAW_output
   leg_loop();         // 腿部动作控制，控制舵机SyncWritePosEx，包括判断jump_loop
+  
 
   // 记录上一次的遥控数据数据
   wrobot.dir_last = wrobot.dir;
@@ -715,9 +711,7 @@ void bat_check()
 }
 
 // 封装LED闪烁函数
-void blink_loop() {
-  if (blink_flag )
-  {
+void blinkLed() {
     const int flashInterval = 200; // 闪烁间隔时间，单位毫秒
     const int flashTimes = 2;      // 闪烁次数
     for (int i = 0; i < flashTimes; ++i) {
@@ -726,6 +720,4 @@ void blink_loop() {
         digitalWrite(LED_BAT, HIGH); // 点亮LED
         delay(flashInterval);
     }
-  }
-
 }

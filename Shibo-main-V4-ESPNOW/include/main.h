@@ -22,6 +22,7 @@ void basicWebCallback(void);
 void webSocketEventCallback(uint8_t num, WStype_t type, uint8_t *payload, size_t length);
 void adc_calibration_init();
 void bat_check();
+void blinkLed();
 void web_loop();
 void lqr_balance_loop();
 void yaw_loop();

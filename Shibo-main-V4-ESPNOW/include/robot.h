@@ -38,6 +38,7 @@ typedef struct
   int joyx;
   int joyx_last;
   bool go;
+  int blink;
 } Wrobot;
 
 extern Wrobot wrobot;
