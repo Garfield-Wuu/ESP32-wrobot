@@ -7,6 +7,10 @@
         "iterator": "cpp",
         "random": "cpp",
         "atomic": "cpp",
-        "cstdint": "cpp"
+        "cstdint": "cpp",
+        "memory": "cpp",
+        "optional": "cpp",
+        "streambuf": "cpp",
+        "tuple": "cpp"
     }
 }
