@@ -24,3 +24,6 @@ https://www.goofish.com/item?id=855415907884&categoryId=50023914
 esp32遥控器：
 通过遥控器比通过网页websocket模式，小车稳定性高出很多，而且还特别省电。
 https://www.goofish.com/item?id=675331522207&categoryId=50023914
+
+胎皮连接（或者搜“行李箱保护圈”）：
+https://detail.tmall.com/item.htm?id=816678442301
