@@ -69,8 +69,8 @@ float gyro_control = 0;
 float speed_control = 0;
 float distance_control = 0;
 float LQR_u = 0;
-float angle_zeropoint = 5;  // 设定默认俯仰角度，向前到正，向后倒负
-float distance_zeropoint = 1; // 轮部位移零点偏置
+float angle_zeropoint = 5;  // 5 设定默认俯仰角度，向前到正，向后倒负
+float distance_zeropoint =  0.5f; // 轮部位移零点偏置
 
 // YAW轴控制数据
 float YAW_gyro = 0;
@@ -138,15 +138,6 @@ bool lastbuttonLB = false;
 void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   memcpy(&remoteData, incomingData, sizeof(remoteData));
 
-  // 跳跃状态不接受指令
-  if(jump_flag > 0){
-    wrobot.dir = 4; // 不跳跃
-    wrobot.joyx = 0;
-    wrobot.joyy = 0;
-    wrobot.roll = 0;
-    return;
-  }
-
   // 摇杆输出范围0-255，转换到 -100 到 100
   // roll 左右摇摆
   int convertedJ1PotX = (remoteData.j1PotX - 127.5) * (30.0 / 127.5); // 转到 -30 到 30
@@ -160,8 +151,6 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   // 取反按钮值，使得默认显示 0 false，按下显示 1 true
   int convertedbuttonLB = !remoteData.buttonLB; // 顶部左
   int convertedbuttonRB = !remoteData.buttonRB; // 顶部右
-  // int convertedbuttonR1 = !remoteData.buttonR1; // 底部右
-  // int convertedbuttonR2 = !remoteData.buttonR2; // 底部左
 
   // 跳跃
   if (convertedbuttonRB) { // 1=true，0=false
@@ -169,7 +158,6 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   }else{
     wrobot.dir = 4; // 不跳跃
   }
-  // Serial.print(convertedbuttonRB);
 
   // led蓝灯爆闪
   if (lastbuttonLB && !convertedbuttonLB) {
@@ -229,10 +217,10 @@ void setup()
   ACC[1] = 30;
   Speed[0] = 400;
   Speed[1] = 400;
-  // Position[0] = 2048;
-  // Position[1] = 2048;
-  Position[0] = SERVO1_MIN;
-  Position[1] = SERVO2_MIN;
+  Position[0] = 2048;
+  Position[1] = 2048;
+  // Position[0] = SERVO1_MIN;
+  // Position[1] = SERVO2_MIN;
   // 舵机(ID1/ID2)以最高速度V=2400步/秒，加速度A=50(50*100步/秒^2)，运行至各自的Position位置
   sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
 
@@ -296,43 +284,56 @@ void setup()
   motor2.initFOC();
 
   resetToDefault(); // 重置到默认参数状态
+
   delay(500);
 }
 
 void loop()
 {
   
-  bat_check();        // 电压检测
-  web_loop();         // Web数据更新
-  mpu6050.update();   // IMU数据更新
-  lqr_balance_loop(); // lqr自平衡控制，更新LQR_u
-  yaw_loop();         // yaw轴转向控制，更新YAW_output
-  leg_loop();         // 腿部动作控制，控制舵机SyncWritePosEx
+  bat_check();        // 电压检测 <1ms
+  web_loop();         // Web数据更新 <2ms 
+  mpu6050.update();   // IMU数据更新  <1ms
+  lqr_balance_loop(); // lqr自平衡控制，更新LQR_u ★ 关键实时控制 2-3ms
+  yaw_loop();         // yaw轴转向控制，更新YAW_output ★ 关键实时控制 1-2ms
+  leg_loop();         // 腿部动作控制，控制舵机SyncWritePosEx，包括判断jump_loop 舵机控制 1ms
 
   // 记录上一次的遥控数据数据
   wrobot.dir_last = wrobot.dir;
   wrobot.joyx_last = wrobot.joyx;
   wrobot.joyy_last = wrobot.joyy;
 
-  // 将自平衡计算输出转矩赋给电机
-  // motor.target 负数小车向前转，正数小车向后转，
+  /* 将自平衡计算输出转矩赋给电机
+  motor.target 负数小车向前转，正数小车向后转，
+  LQR_u 越大，电机输出的转矩越大，电机向后转，默认0-8V
+  LQR_u = angle_control + gyro_control + distance_control + speed_control
+
+   angle_control = pid_angle(LQR_angle - angle_zeropoint) //LQR_u与实际LQR_angle正相关
+                 = pid_angle( mpu6050.getAngleY() - angle_zeropoint) //LQR_u与实际pitch正相关
+   gyro_control = pid_gyro(LQR_gyro) //LQR_u与实际LQR_gyro正相关
+                = pid_gyro( mpu6050.getGyroY() ) //LQR_u与实际pitch 角速度 正相关
+    
+    所以这里LQR_distance和LQR_speed的计算乘以-0.5,不能单看负号
+   distance_control = pid_distance(LQR_distance - distance_zeropoint) //LQR_u与电LQR_distance正相关 
+                    = pid_distance( (-0.5)*(motor1.shaft_angle + motor2.shaft_angle) - distance_zeropoint)  
+                    //在平衡车中，通常设定电机向后转（使车前进）为负，所以LQR_u与电机实际shaft_angle角度正相关，和负号没关系
+   
+    speed_control = pid_speed(LQR_speed - 0.1 * lpf_joyy(wrobot.joyy)) // 实际速度-目标速度
+                  //LQR_speed代表实际速度，LQR_u与实际LQR_speed速度正相关
+                  = pid_speed( (-0.5) * (motor1.shaft_velocity + motor2.shaft_velocity) - 0.1 * lpf_joyy(wrobot.joyy)) 
+                  //LQR_u与实际shaft_velocity速度正相关
+   */
   motor1.target = (-0.5) * (LQR_u + YAW_output); // 负数小车向前，正数小车向后，取
   motor2.target = (-0.5) * (LQR_u - YAW_output);
 
   // 查看角度信息, 屁股向后倒 -33~-34度,舵机2048的时候-42度，头向前到底 75度，完全垂直88度
   //  Serial.println(LQR_angle);
-  
-  // 检测跳跃状态
-  // if(jump_flag>0){
-  //   Serial.println(jump_flag);
-  // }
-   
 
   // 检测小车是否向后马上要倒地了，在中间过程重置所有参数
   loopCounter++;
-  // loopCounter作用：在刚开机的800次loop循环，不能进入resetToDefault()函数
-  // resetToDefaultCounter作用：防止小车倒地后某个角度，陷入循环，motor.target一直等于0，就躺地上不动了
-  if ((LQR_angle < -35.0f || LQR_angle > 70.0f )&& loopCounter > 800 && resetToDefaultCounter < 130) {
+  // loopCounter作用：在期初的800次循环内视为电源开通后第一次自平衡，不能进入resetToDefault()函数重置参数
+  // resetToDefaultCounterz作用：防止小车倒地后某个角度，陷入循环，motor.target一直=0
+  if ((LQR_angle < -35.0f || LQR_angle > 70.0f ) && loopCounter > 800 && resetToDefaultCounter < 130) {
       resetToDefault();
       resetToDefaultCounter++;
       motor1.target = 0;
@@ -346,9 +347,13 @@ void loop()
 
   // target目标电压 0~8V, 0为不转, 8为最大转速
   // Serial.print("LQR_angle:");
-  // Serial.print(LQR_angle);
-  // Serial.print(",motor1.target:");
-  // Serial.print(motor1.target);
+  // Serial.println(LQR_angle);
+  // // Serial.print(",loopCounter:");
+  // // Serial.print(loopCounter);
+  // Serial.print(",resetToDefaultCounter:");
+  // Serial.print(resetToDefaultCounter);
+  // // Serial.print(",motor1.target:");
+  // // Serial.print(motor1.target);
   // Serial.print(",motor2.target:");
   // Serial.println(motor2.target);
 
@@ -359,8 +364,6 @@ void loop()
   // 设置轮部电机输出
   motor1.move();
   motor2.move();
-
-  jump_loop(); // 跳跃控制
 
 } // loop()
 
@@ -379,31 +382,9 @@ void lqr_balance_loop()
         // + LQR_k4*LQR_speed;
 
   // 给负值是因为按照当前的电机接线，正转矩驱动小车电机向后转
-
-  /*
-  LQR_u 越大，电机输出的转矩越大，电机向后转，默认0-8V
-  LQR_u = angle_control + gyro_control + distance_control + speed_control
-
-  编码器反馈shaft_angle角度，shaft_velocity速度
-  不操作前后移动，譬如刚开机，车轮不动的，shaft_angle和shaft_velocity 都是零
-  所以，不操作前后移动，LQR_distance 和 LQR_speed趋近于0，只有角度控制和角速度控制
-
-   angle_control = pid_angle(LQR_angle - angle_zeropoint) //LQR_u与实际LQR_angle正相关
-                 = pid_angle( mpu6050.getAngleY() - angle_zeropoint) //LQR_u与实际pitch正相关
-   gyro_control = pid_gyro(LQR_gyro) //LQR_u与实际LQR_gyro正相关
-                = pid_gyro( mpu6050.getGyroY() ) //LQR_u与实际pitch 角速度 正相关
-    
-    所以这里LQR_distance和LQR_speed的计算乘以-0.5,不能单看负号
-   distance_control = pid_distance(LQR_distance - distance_zeropoint) //LQR_u与电LQR_distance正相关 
-                    = pid_distance( (-0.5)*(motor1.shaft_angle + motor2.shaft_angle) - distance_zeropoint)  
-                    //在平衡车中，通常设定电机向后转（使车前进）为负，所以LQR_u与电机实际shaft_angle角度正相关，和负号没关系
-   
-    speed_control = pid_speed(LQR_speed - 0.1 * lpf_joyy(wrobot.joyy)) // 实际速度-目标速度
-                  //LQR_speed代表实际速度，LQR_u与实际LQR_speed速度正相关
-                  = pid_speed( (-0.5) * (motor1.shaft_velocity + motor2.shaft_velocity) - 0.1 * lpf_joyy(wrobot.joyy)) 
-                  //LQR_u与实际shaft_velocity速度正相关
-  */
-
+  // 编码器反馈shaft_angle角度，shaft_velocity速度
+  // 不操作前后移动，譬如刚开机，车轮不动的，shaft_angle和shaft_velocity 都是零
+  // 所以，不操作前后移动，LQR_distance 和 LQR_speed趋近于0，只有角度控制和角速度控制
   // 在平衡车中，通常设定电机向后转（使车前进）为负，所以这里LQR_distance和LQR_speed的计算乘以-0.5
   LQR_distance = (-0.5) * (motor1.shaft_angle + motor2.shaft_angle); // 两个电机的旋转角度（shaft_angle）（是位置量）的平均值
   LQR_speed = (-0.5) * (motor1.shaft_velocity + motor2.shaft_velocity); // 两个电机角速度（shaft_velocity）的平均值，并取反
@@ -515,6 +496,8 @@ void leg_loop()
       return; // 跳过后续控制
   }
 
+  jump_loop();
+
   if (jump_flag == 0) // 不处于跳跃状态
   {
     // 舵机加速度
@@ -589,9 +572,8 @@ void leg_loop()
 void jump_loop()
 { // dir: 4 = STOP, 5 = jump 上次动作是跳跃5，本次是停止4，才开始跳，因为可能连续发送了很多5跳跃指令，只执行最后一次
   // 跳跃，腿部以最快速度伸到最长
-  if ((wrobot.dir == 5) && (jump_flag == 0))
+  if ((wrobot.dir_last == 5) && (wrobot.dir == 4) && (jump_flag == 0))
   { 
-
     // 跳跃开始
     ACC[0] = 0;
     ACC[1] = 0;
@@ -614,10 +596,8 @@ void jump_loop()
       ACC[1] = 0;
       Speed[0] = 0;
       Speed[1] = 0;
-      // Position[0] = 2048 + 12 + 8.4 * (35 - 32); // 降低腿部高度，即车重心
-      // Position[1] = 2048 - 12 - 8.4 * (35 - 32); 
-      Position[0] = SERVO1_MIN + 150; // 收缩腿
-      Position[1] = SERVO2_MIN - 150;
+      Position[0] = 2048 + 12 + 8.4 * (35 - 32); // 降低腿部高度，即车重心
+      Position[1] = 2048 - 12 - 8.4 * (35 - 32);
       sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
 
       jump_flag = 40;
@@ -768,18 +748,14 @@ void blinkLed() {
 
 // 重置到默认参数状态，用于自平衡起立
 void resetToDefault() {
-    // LQR自平衡控制器参数
-    LQR_angle = 0;
-    LQR_gyro = 0;
-    angle_control = 0;
-    gyro_control = 0;
+
     angle_zeropoint = 5;
 
     LQR_speed = 0;
     LQR_distance = 0;
     speed_control = 0;
     distance_control = 0;
-    distance_zeropoint = 1;
+    distance_zeropoint =  0.5f;
     LQR_u = 0;
     
     // YAW轴控制数据
@@ -799,6 +775,5 @@ void resetToDefault() {
 
     pid_lqr_u.error_prev = 0;
 
-    
-
+  
 }
