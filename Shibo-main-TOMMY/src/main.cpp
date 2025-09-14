@@ -5,6 +5,7 @@
 
 #include <esp_now.h>
 #include <WiFi.h>
+#include "esp_wifi.h"
 #include "main.h"
 
 /************实例定义*************/
@@ -62,6 +63,7 @@ MPU6050 mpu6050(I2Ctwo);
 // LQR自平衡控制器参数
 float LQR_angle = 0;
 float LQR_gyro = 0;
+float LQR_gyroZ = 0;
 float LQR_speed = 0;
 float LQR_distance = 0;
 float angle_control = 0;
@@ -112,6 +114,12 @@ int resetToDefaultCounter = 0; // resetToDefault执行计数
 // 定义摇杆数值死区参数
 const int deadZone = 15;
 
+// 小车状态控制
+bool robot_enabled = true; // 小车使能状态，true为起立状态，false为坐下状态
+bool last_robot_enabled = true; // 记录上一次的小车状态
+bool sitting_down = false; // 标记是否正在执行坐下动作
+float original_angle_zeropoint = 5; // 保存原始的角度零点
+
 typedef struct {
   byte j1PotX;  // 左摇杆X  (0-255)
   byte j1PotY;  // 左摇杆Y  (0-255)
@@ -124,9 +132,9 @@ typedef struct {
   bool buttonLB;  //顶部左按键 1：true （默认），0：false
   bool buttonRB;  //顶部右按键 1：true （默认），0：false
   bool tSwitch1;  //拨动开关   1：true （默认），0：false 
-  byte roll;      //用于M5StackCore2或未来增加的陀螺仪功能
-  byte pitch;
-  bool buttonR3;
+  byte roll;      // 默认 127
+  byte pitch;     // 默认 127
+  bool buttonR3;  // 默认 1
 } JoystickData;
 
 JoystickData remoteData;
@@ -138,6 +146,60 @@ bool lastbuttonLB = false;
 void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   memcpy(&remoteData, incomingData, sizeof(remoteData));
 
+  // Serial.println("收到数据");
+  // Serial.print("j1PotX="); Serial.print(remoteData.j1PotX);
+  // Serial.print(", j1PotY="); Serial.print(remoteData.j1PotY);
+  // Serial.print(", j2PotX="); Serial.print(remoteData.j2PotX);
+  // Serial.println(", j2PotY="); Serial.println(remoteData.j2PotY);
+  // Serial.print(", buttonR1="); Serial.print(remoteData.buttonR1);
+  // Serial.print(", buttonR2="); Serial.print(remoteData.buttonR2);
+  // Serial.print(", j1Button="); Serial.print(remoteData.j1Button);
+  // Serial.print(", j2Button="); Serial.print(remoteData.j2Button);
+  // Serial.print(", buttonLB="); Serial.print(remoteData.buttonLB);
+  // Serial.print(", buttonRB="); Serial.println(remoteData.buttonRB);
+  // Serial.print(", tSwitch1="); Serial.print(remoteData.tSwitch1);
+  // Serial.print(", roll="); Serial.print(remoteData.roll);
+  // Serial.print(", pitch="); Serial.print(remoteData.pitch);
+  // Serial.print(", buttonR3="); Serial.println(remoteData.buttonR3);
+
+    // 取反按钮值，使得默认显示 0 false，按下显示 1 true
+  int convertedbuttonLB = !remoteData.buttonLB; // 顶部左
+  int convertedbuttonRB = !remoteData.buttonRB; // 顶部右
+  int convertedbuttonR1 = !remoteData.buttonR1; // 底部右按键（取反：默认0，按下1）
+  int convertedbuttonR2 = !remoteData.buttonR2; // 底部左按键（取反：默认0，按下1）
+
+
+  // 处理坐下/起立指令
+  if (convertedbuttonR2 && robot_enabled) { // 底部左按键按下，坐下
+    robot_enabled = false;
+    sitting_down = true; // 标记开始坐下动作
+    original_angle_zeropoint = angle_zeropoint; // 保存当前的角度零点
+  }
+  if (convertedbuttonR1 && !robot_enabled) { // 底部右按键按下，起立
+    robot_enabled = true;
+    sitting_down = false; // 清除坐下动作标记
+    resetToDefault(); // 重置参数准备起立
+  }
+
+  // 如果小车处于坐下状态或正在执行坐下动作，不处理其他指令
+  if (!robot_enabled || sitting_down) {
+    wrobot.dir = 4; // 强制设为"不跳跃"
+    wrobot.joyx = 0; // 清空左右转向指令
+    wrobot.joyy = 0; // 清空前后移动指令
+    wrobot.roll = 0; // 清空左右摇摆指令
+    wrobot.height = 0; // 清空高度指令
+    return;
+  }
+
+  // 跳跃状态不接受指令
+  if( jump_flag > 0){
+    wrobot.dir = 4; // 强制设为“不跳跃”
+    wrobot.joyx = 0; // 清空左右转向指令
+    wrobot.joyy = 0; // 清空前后移动指令
+    wrobot.roll = 0; // 清空左右摇摆指令
+    return;
+  }
+
   // 摇杆输出范围0-255，转换到 -100 到 100
   // roll 左右摇摆
   int convertedJ1PotX = (remoteData.j1PotX - 127.5) * (30.0 / 127.5); // 转到 -30 到 30
@@ -148,9 +210,6 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   // 前后速度
   int convertedJ2PotY = (remoteData.j2PotY - 127.5) * (100.0 / 127.5) * -1 * 1.4; // 转到 -100 到 100 y轴取反,并且放大洗漱
   
-  // 取反按钮值，使得默认显示 0 false，按下显示 1 true
-  int convertedbuttonLB = !remoteData.buttonLB; // 顶部左
-  int convertedbuttonRB = !remoteData.buttonRB; // 顶部右
 
   // 跳跃
   if (convertedbuttonRB) { // 1=true，0=false
@@ -194,20 +253,28 @@ void setup()
   Serial.begin(115200);   // 通讯串口
   Serial2.begin(1000000); // 腿部sts舵机
 
+  // Wifi初始化 - 修改：设置通道为6
+  WiFi.mode(WIFI_STA); // 设置为STA模式
+  // 设置WiFi通道为6
+  // esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
+  
   // Wifi初始化
-  WiFi_SetAP(); 
+  // WiFi_SetAP(); 
   webserver.begin();
   webserver.on("/", HTTP_GET, basicWebCallback);
   websocket.begin();
   websocket.onEvent(webSocketEventCallback);
 
   // 初始化ESP-NOW
-  WiFi.mode(WIFI_STA); // 打开这行注释就能开启sta模式，同时默认关闭ap热点模式，省电+稳定，而且不会影响espnow通信和整体代码框架
+  // WiFi.mode(WIFI_STA); // 打开这行注释就能开启sta模式，同时默认关闭ap热点模式，省电+稳定，而且不会影响espnow通信和整体代码框架
   if (esp_now_init() != ESP_OK) {
     Serial.println("Error initializing ESP-NOW");
     return;
   }
   esp_now_register_recv_cb(OnDataRecv);
+
+  // Serial.print("WIFI channel:");
+  // Serial.println(WiFi.channel());
 
   // 舵机初始化
   sms_sts.pSerial = &Serial2;
@@ -291,6 +358,68 @@ void setup()
 void loop()
 {
   
+  // 检测小车状态变化  坐 -> 站
+  if (robot_enabled && !last_robot_enabled) {
+    // 从坐下状态变为起立状态，重置参数
+    resetToDefault();
+  }
+  last_robot_enabled = robot_enabled;
+  
+  // 如果小车处于坐下状态，只执行必要的功能
+  if (!robot_enabled) {
+    bat_check();        // 电压检测
+    web_loop();         // Web数据更新
+    mpu6050.update();   // IMU数据更新
+    
+    // 如果正在执行坐下动作，逐步调整角度零点让小车向后倒
+    if (sitting_down) {
+      // 缓慢调整角度零点，使小车向后倒
+      static int sit_counter = 0;
+      sit_counter++;
+      
+      // 先给个向后退脉冲
+      if (sit_counter < 30) {
+        // 设置电机目标为正，使小车向后运动
+        motor1.target = -2.0;  // 2V电压，向后转（轮子向前转，小车向后运动）
+        motor2.target = -2.0;
+      } else {
+        // 阶段2：停止电机，让小车自然向后倒
+        motor1.target = 0;
+        motor2.target = 0;
+      }
+      motor1.loopFOC();
+      motor2.loopFOC();
+      motor1.move();
+      motor2.move();
+
+      // 当sit_counter为0时，设置舵机到最低位置
+      if (sit_counter == 0) {
+        Position[0] = SERVO1_MIN;
+        Position[1] = SERVO2_MIN;
+        Speed[0] = 100;
+        Speed[1] = 100;
+        ACC[0] = 5;
+        ACC[1] = 5;
+        sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
+      }
+
+      if (sit_counter < 100) { // 分100步完成坐下动作
+        // 逐步将平衡零点变成负数，小车抬头（向后倒）
+        angle_zeropoint -- ;
+      } else {
+        // 坐下动作完成，设置到最低位置和最终角度零点
+        sit_counter = 0;
+        sitting_down = false;
+        angle_zeropoint = -20; // 最终的角度零点，确保小车向后倒
+      }
+    } else {
+      // 已经坐下，保持最低位置和向后倒的角度零点
+      angle_zeropoint = -15; // 保持向后倒的角度零点
+    }
+    
+    return; // 跳过其他控制
+  }
+  
   bat_check();        // 电压检测 <1ms
   web_loop();         // Web数据更新 <2ms 
   mpu6050.update();   // IMU数据更新  <1ms
@@ -323,7 +452,7 @@ void loop()
                   = pid_speed( (-0.5) * (motor1.shaft_velocity + motor2.shaft_velocity) - 0.1 * lpf_joyy(wrobot.joyy)) 
                   //LQR_u与实际shaft_velocity速度正相关
    */
-  motor1.target = (-0.5) * (LQR_u + YAW_output); // 负数小车向前，正数小车向后，取
+  motor1.target = (-0.5) * (LQR_u + YAW_output); // 负数小车向前，正数小车向后，取负号是因为电机是反的
   motor2.target = (-0.5) * (LQR_u - YAW_output);
 
   // 查看角度信息, 屁股向后倒 -33~-34度,舵机2048的时候-42度，头向前到底 75度，完全垂直88度
@@ -356,6 +485,15 @@ void loop()
   // // Serial.print(motor1.target);
   // Serial.print(",motor2.target:");
   // Serial.println(motor2.target);
+
+      // 监测速度变化
+  // int speed_delta = robot_speed - robot_speed_last;
+  // if(speed_delta > 0){
+  //     Serial.print("speed_delta:");
+  //     Serial.print(speed_delta);
+  //     Serial.print(",robot_speed:");
+  //     Serial.println(robot_speed);
+  // }
 
   // 迭代计算FOC相电压
   motor1.loopFOC();
@@ -572,7 +710,8 @@ void leg_loop()
 void jump_loop()
 { // dir: 4 = STOP, 5 = jump 上次动作是跳跃5，本次是停止4，才开始跳，因为可能连续发送了很多5跳跃指令，只执行最后一次
   // 跳跃，腿部以最快速度伸到最长
-  if ((wrobot.dir_last == 5) && (wrobot.dir == 4) && (jump_flag == 0))
+  // if ((wrobot.dir_last == 5) && (wrobot.dir == 4) && (jump_flag == 0))
+  if ((wrobot.dir == 5) && (jump_flag == 0))
   { 
     // 跳跃开始
     ACC[0] = 0;
@@ -634,8 +773,8 @@ void web_loop()
 // yaw轴角度累加函数
 void yaw_angle_addup()
 {
-  YAW_angle = (float)mpu6050.getAngleZ();
-  YAW_gyro = (float)mpu6050.getGyroZ();
+  YAW_angle = (float)mpu6050.getAngleZ();// 左右偏航角度
+  YAW_gyro = (float)mpu6050.getGyroZ(); // 左右偏航角速度（转速），用于纠正小车前后走直线时的角度偏差
 
   if (YAW_angle_zero_point == (-10))
   {
