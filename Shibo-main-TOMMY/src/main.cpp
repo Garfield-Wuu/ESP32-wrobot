@@ -82,12 +82,16 @@ float YAW_angle_total = 0;
 float YAW_angle_zero_point = -10;
 float YAW_output = 0;
 
-
 // 腿部舵机控制数据
 byte ID[2];
 s16 Position[2];
 u16 Speed[2];
 byte ACC[2];
+
+// 腿部舵机全局变量
+int lastPosition0 = 2048;
+int lastPosition1 = 2048;
+#define SERVO_DEAD_ZONE 5  // 设置死区阈值 最小更新间隔(ms)
 
 // 逻辑处理标志位
 float robot_speed = 0;         // 记录当前轮部转速
@@ -380,8 +384,8 @@ void loop()
       // 先给个向后退脉冲
       if (sit_counter < 30) {
         // 设置电机目标为正，使小车向后运动
-        motor1.target = -2.0;  // 2V电压，向后转（轮子向前转，小车向后运动）
-        motor2.target = -2.0;
+        motor1.target = -1.0;  // 2V电压，向后转（轮子向前转，小车向后运动）
+        motor2.target = -1.0;
       } else {
         // 阶段2：停止电机，让小车自然向后倒
         motor1.target = 0;
@@ -426,6 +430,7 @@ void loop()
   lqr_balance_loop(); // lqr自平衡控制，更新LQR_u ★ 关键实时控制 2-3ms
   yaw_loop();         // yaw轴转向控制，更新YAW_output ★ 关键实时控制 1-2ms
   leg_loop();         // 腿部动作控制，控制舵机SyncWritePosEx，包括判断jump_loop 舵机控制 1ms
+  // jump_loop();
 
   // 记录上一次的遥控数据数据
   wrobot.dir_last = wrobot.dir;
@@ -630,7 +635,7 @@ void leg_loop()
   {
       Position[0] = SERVO1_MIN;
       Position[1] = SERVO2_MIN;
-      sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
+      safeSyncWritePosEx(ID, 2, Position, Speed, ACC);
       return; // 跳过后续控制
   }
 
@@ -702,7 +707,7 @@ void leg_loop()
     else if (Position[1] < SERVO2_MAX) // 舵机2最高
       Position[1] = SERVO2_MAX;
     
-    sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
+    safeSyncWritePosEx(ID, 2, Position, Speed, ACC);
   }
 }
 
@@ -915,4 +920,32 @@ void resetToDefault() {
     pid_lqr_u.error_prev = 0;
 
   
+}
+
+// 优化的舵机控制函数，避免舵机发热
+void safeSyncWritePosEx(byte* id, byte idCount, s16* position, u16* speed, byte* acc) {
+
+  // 检查位置变化是否超过死区
+  bool needUpdate = false;
+  for(int i = 0; i < idCount; i++) {
+    if(id[i] == 1 && abs(position[i] - lastPosition0) > SERVO_DEAD_ZONE) {
+      needUpdate = true;
+      break;
+    }
+    if(id[i] == 2 && abs(position[i] - lastPosition1) > SERVO_DEAD_ZONE) {
+      needUpdate = true;
+      break;
+    }
+  }
+  
+  // 如果需要更新，发送指令并记录新位置和时间
+  if(needUpdate) {
+    sms_sts.SyncWritePosEx(id, idCount, position, speed, acc);
+    
+    // 更新记录的位置
+    for(int i = 0; i < idCount; i++) {
+      if(id[i] == 1) lastPosition0 = position[i];
+      if(id[i] == 2) lastPosition1 = position[i];
+    }
+  }
 }
