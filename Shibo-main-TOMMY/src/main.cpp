@@ -1,7 +1,14 @@
-// -----------------------------------------------------------------------------
-// Copyright (c) 2024 Mu Shibo
-// Modify by Tommy 2025.8.11
-// -----------------------------------------------------------------------------
+/* -----------------------------------------------------------------------------
+Copyright (c) 2024 Mu Shibo
+ Modify by Tommy 2025.8.11
+2025-08-16 优化了原世博开源轮足平衡逻辑，代码增加了较多备注。
+2025-08-11 增加开机自平衡站立，简化控制，通过 esp32 遥控器直接控制，无需配网。
+2025-08-16 对几种运动中倒地的极限状态进行优化，实现自平衡起身。
+2025-09-14 增加坐下和起立功能。
+2025-09-16 修复舵机发热问题。
+2025-09-19 实现向前跳跃，运动中跳跃，落地平衡功能。
+世博开源轮足优化版-TOMMY版本项目地址： https://gitee.com/myperworld/wrobot
+----------------------------------------------------------------------------- */
 
 #include <esp_now.h>
 #include <WiFi.h>
@@ -53,12 +60,12 @@ MPU6050 mpu6050(I2Ctwo);
 #define pi 3.1415927
 
 // 舵机位置限制参数
-#define SERVO1_MIN 1900 // 舵机1最低 从小车正面看右手
-#define SERVO1_MAX 2400 // 舵机1最高
-#define SERVO2_MIN 2300 // 舵机2最低 从小车正面看左手(注意大小值与舵机1是相反的)
-#define SERVO2_MAX 1800 // 舵机2最高
+#define SERVO1_MIN 1900 // 舵机1最低 从小车正面看右手 =2048-1900=148
+#define SERVO2_MIN 2300 // 舵机2最低 从小车正面看左手(注意大小值与舵机1是相反的) 2048+148=2196
+#define SERVO1_MAX 2400 // 舵机1最高 =2048-2499=-451
+#define SERVO2_MAX 1800 // 舵机2最高 2048-451=1597
 
-#define  LEG_HEIGHT_BASE 32  // 腿部默认高度基准值
+#define  LEG_HEIGHT_BASE 20  // 32 腿部默认高度基准值，最越小，机身越高
 
 // LQR自平衡控制器参数
 float LQR_angle = 0;
@@ -123,6 +130,9 @@ bool robot_enabled = true; // 小车使能状态，true为起立状态，false�
 bool last_robot_enabled = true; // 记录上一次的小车状态
 bool sitting_down = false; // 标记是否正在执行坐下动作
 float original_angle_zeropoint = 5; // 保存原始的角度零点
+
+// 向前跳跃控制变量
+int forward_jump_flag = 0;     // 向前跳跃状态标志
 
 typedef struct {
   byte j1PotX;  // 左摇杆X  (0-255)
@@ -222,9 +232,9 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
     wrobot.dir = 4; // 不跳跃
   }
 
-  // led蓝灯爆闪
-  if (lastbuttonLB && !convertedbuttonLB) {
-    blinkLed(); // 不能写在loop中，会阻断legloop，小车会倒下
+  // 向前跳跃
+  if (lastbuttonLB && !convertedbuttonLB && robot_enabled) {
+     forward_jump_flag = 1;
   }
   // 更新上次 lastbuttonRB 的值
   lastbuttonLB = convertedbuttonLB;
@@ -260,7 +270,7 @@ void setup()
   // Wifi初始化 - 修改：设置通道为6
   WiFi.mode(WIFI_STA); // 设置为STA模式
   // 设置WiFi通道为6
-  // esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
+  esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
   
   // Wifi初始化
   // WiFi_SetAP(); 
@@ -383,8 +393,8 @@ void loop()
       
       // 先给个向后退脉冲
       if (sit_counter < 30) {
-        // 设置电机目标为正，使小车向后运动
-        motor1.target = -1.0;  // 2V电压，向后转（轮子向前转，小车向后运动）
+        // 阶段1：设置电机目标为负数，使小车向后运动
+        motor1.target = -1.0;  // 负数小车向后，正数向前
         motor2.target = -1.0;
       } else {
         // 阶段2：停止电机，让小车自然向后倒
@@ -400,10 +410,10 @@ void loop()
       if (sit_counter == 0) {
         Position[0] = SERVO1_MIN;
         Position[1] = SERVO2_MIN;
-        Speed[0] = 100;
-        Speed[1] = 100;
         ACC[0] = 5;
         ACC[1] = 5;
+        Speed[0] = 100;
+        Speed[1] = 100;
         sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
       }
 
@@ -430,7 +440,6 @@ void loop()
   lqr_balance_loop(); // lqr自平衡控制，更新LQR_u ★ 关键实时控制 2-3ms
   yaw_loop();         // yaw轴转向控制，更新YAW_output ★ 关键实时控制 1-2ms
   leg_loop();         // 腿部动作控制，控制舵机SyncWritePosEx，包括判断jump_loop 舵机控制 1ms
-  // jump_loop();
 
   // 记录上一次的遥控数据数据
   wrobot.dir_last = wrobot.dir;
@@ -500,6 +509,21 @@ void loop()
   //     Serial.println(robot_speed);
   // }
 
+  // 处理向前跳跃
+  if (forward_jump_flag) {
+    forward_jump_flag++;
+    if (forward_jump_flag < 25) {
+      // 保持向前脉冲
+      motor1.target = 1.8;
+      motor2.target = 1.8;
+    } else {
+      // 跳跃结束，重置状态
+      forward_jump_flag = 0;
+
+      wrobot.dir = 5; // 跳跃
+    }
+  }
+
   // 迭代计算FOC相电压
   motor1.loopFOC();
   motor2.loopFOC();
@@ -564,6 +588,12 @@ void lqr_balance_loop()
     distance_zeropoint = LQR_distance; // 位移零点重置
   }
 
+  // 轮足离地，重置位移零点
+  if (abs(robot_speed - robot_speed_last) > 10 || abs(robot_speed) > 50 || (jump_flag > 0 )) 
+  {
+    distance_zeropoint = LQR_distance;
+  }
+
   // 计算pitch的角度和角速度的pid控制值
   // 电机转轴角度平均数(上面计算)-位移零点=实际位移与零点的差值, 目标值是零
   // 计算位移误差，并通过位移 PID 控制器得到位移控制量
@@ -577,9 +607,10 @@ void lqr_balance_loop()
   robot_speed = LQR_speed;
   // 若轮部角速度、角加速度"过大"（ > 10或> 50）,或处于跳跃后的恢复时期（jump_flag != 0），认为出现轮部离地现象，需要特殊处理
   // 轮部离地情况下 LQR_u计算：2个参数，角度控制量+角速度控制量，对轮位移(distance)和速度(speed)控制分量不输出；反之，正常状态下完整输出平衡转矩
-  if (abs(robot_speed - robot_speed_last) > 10 || abs(robot_speed) > 50 || (jump_flag != 0)) 
+  // if (abs(robot_speed - robot_speed_last) > 10 || abs(robot_speed) > 50 || (jump_flag != 0)) 
+  if (abs(robot_speed - robot_speed_last) > 10 || abs(robot_speed) > 50 || (jump_flag > 0 and jump_flag < 100)) 
   {
-    distance_zeropoint = LQR_distance;    // 位移零点重置
+    // distance_zeropoint = LQR_distance;    // 位移零点重置
     LQR_u = angle_control + gyro_control;  // 位移和速度控制分量被忽略
     pid_lqr_u.error_prev = 0;             // 输出积分清零
   }
@@ -644,12 +675,12 @@ void leg_loop()
   if (jump_flag == 0) // 不处于跳跃状态
   {
     // 舵机加速度
-    ACC[0] = 8;
-    ACC[1] = 8;
+    ACC[0] = 150; // max 230
+    ACC[1] = 150;
 
     // 舵机速度
-    Speed[0] = 300;
-    Speed[1] = 300;
+    Speed[0] = 500;
+    Speed[1] = 500;
     float roll_angle = (float)mpu6050.getAngleX() + 2.0;
     leg_position_add = pid_roll_angle(lpf_roll(roll_angle));
 
@@ -716,9 +747,29 @@ void jump_loop()
 { // dir: 4 = STOP, 5 = jump 上次动作是跳跃5，本次是停止4，才开始跳，因为可能连续发送了很多5跳跃指令，只执行最后一次
   // 跳跃，腿部以最快速度伸到最长
   // if ((wrobot.dir_last == 5) && (wrobot.dir == 4) && (jump_flag == 0))
+
+   // 缩到最低，开启jump_flag计数
   if ((wrobot.dir == 5) && (jump_flag == 0))
   { 
-    // 跳跃开始
+      ACC[0] = 150;
+      ACC[1] = 150;
+      Speed[0] = 300;
+      Speed[1] = 300;
+      Position[0] = SERVO1_MIN; 
+      Position[1] = SERVO2_MIN;
+      sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
+      
+      jump_flag = 1;
+  }
+
+  if (jump_flag > 0) // 跳跃计数;
+  {
+    jump_flag ++;
+  }
+
+  // 跳跃开始
+  if(jump_flag == 20)
+  {
     ACC[0] = 0;
     ACC[1] = 0;
     Speed[0] = 0;
@@ -726,31 +777,31 @@ void jump_loop()
     Position[0] = SERVO1_MAX; 
     Position[1] = SERVO2_MAX;
     sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
-
-    jump_flag = 1;
-
   }
-  if (jump_flag > 0) // 跳跃中，腿部缩起来，等待30帧，对应上面设置 jump_flag = 1;
+
+   // 跳跃中，腿部缩起来
+  if ((jump_flag > 35) && (jump_flag < 40))
   {
-    jump_flag++;
+    ACC[0] = 0;
+    ACC[1] = 0;
+    Speed[0] = 0;
+    Speed[1] = 0;
+    // Position[0] = 2048 + 12 + 8.4 * (35 - 32)=2048+12+8.4*35-8.4*32=2048+12+8.4*13=2048+12+105.2=2163; // 降低腿部高度，即车重心
+    // Position[1] = 2048 - 12 - 8.4 * (35 - 32)=2048-12-8.4*35+8.4*32=2048-12-8.4*13=2048-12-105.2=1943;
+    Position[0] = SERVO1_MIN; // 降低腿部高度，即车重心
+    Position[1] = SERVO2_MIN;
+    sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
 
-    if ((jump_flag > 30) && (jump_flag < 35))
-    {
-      ACC[0] = 0;
-      ACC[1] = 0;
-      Speed[0] = 0;
-      Speed[1] = 0;
-      Position[0] = 2048 + 12 + 8.4 * (35 - 32); // 降低腿部高度，即车重心
-      Position[1] = 2048 - 12 - 8.4 * (35 - 32);
-      sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
-
-      jump_flag = 40;
-    }
-    if (jump_flag > 200)
-    {
-      jump_flag = 0; // 跳跃过程结束
-    }
+    jump_flag = 45;
   }
+
+  // jump_flag归零
+  if (jump_flag > 350) //  2000=6s ,1s=2000/6=333.33
+  {
+    jump_flag = 0; // 跳跃过程结束
+
+  }
+  
 }
 
 // yaw轴转向控制 （转向控制）
