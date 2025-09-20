@@ -60,12 +60,16 @@ MPU6050 mpu6050(I2Ctwo);
 #define pi 3.1415927
 
 // 舵机位置限制参数
-#define SERVO1_MIN 1900 // 舵机1最低 从小车正面看右手 =2048-1900=148
-#define SERVO2_MIN 2300 // 舵机2最低 从小车正面看左手(注意大小值与舵机1是相反的) 2048+148=2196
-#define SERVO1_MAX 2400 // 舵机1最高 =2048-2499=-451
-#define SERVO2_MAX 1800 // 舵机2最高 2048-451=1597
+#define  LEG_HEIGHT_BASE 20  // 腿部默认高度基准值，根据公式值越小，机身越高， 实测范围 0（最高），52（最低）
+#define SERVO1_MIN  (2048 + 12 + 8.4 * (35 - 52)) // 舵机1最低 从小车正面看右手
+#define SERVO2_MIN  (2048 - 12 - 8.4 * (35 - 52)) // 舵机2最低 从小车正面看左手
+#define SERVO1_MAX (2048 + 12 + 8.4 * (35 - 0)) // 舵机1最高
+#define SERVO2_MAX (2048 - 12 - 8.4 * (35 - 0)) // 舵机2最高 
 
-#define  LEG_HEIGHT_BASE 20  // 32 腿部默认高度基准值，最越小，机身越高
+// 腿部舵机全局变量
+int lastPosition0 = 2048;
+int lastPosition1 = 2048;
+#define SERVO_DEAD_ZONE 5  // 设置死区阈值 最小更新间隔(ms)
 
 // LQR自平衡控制器参数
 float LQR_angle = 0;
@@ -79,6 +83,7 @@ float speed_control = 0;
 float distance_control = 0;
 float LQR_u = 0;
 float angle_zeropoint = 5;  // 5 设定默认俯仰角度，向前到正，向后倒负
+float original_angle_zeropoint = 5; // 保存原始的角度零点
 float distance_zeropoint =  0.5f; // 轮部位移零点偏置
 
 // YAW轴控制数据
@@ -94,11 +99,6 @@ byte ID[2];
 s16 Position[2];
 u16 Speed[2];
 byte ACC[2];
-
-// 腿部舵机全局变量
-int lastPosition0 = 2048;
-int lastPosition1 = 2048;
-#define SERVO_DEAD_ZONE 5  // 设置死区阈值 最小更新间隔(ms)
 
 // 逻辑处理标志位
 float robot_speed = 0;         // 记录当前轮部转速
@@ -129,7 +129,6 @@ const int deadZone = 15;
 bool robot_enabled = true; // 小车使能状态，true为起立状态，false为坐下状态
 bool last_robot_enabled = true; // 记录上一次的小车状态
 bool sitting_down = false; // 标记是否正在执行坐下动作
-float original_angle_zeropoint = 5; // 保存原始的角度零点
 
 // 向前跳跃控制变量
 int forward_jump_flag = 0;     // 向前跳跃状态标志
@@ -160,28 +159,11 @@ bool lastbuttonLB = false;
 void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   memcpy(&remoteData, incomingData, sizeof(remoteData));
 
-  // Serial.println("收到数据");
-  // Serial.print("j1PotX="); Serial.print(remoteData.j1PotX);
-  // Serial.print(", j1PotY="); Serial.print(remoteData.j1PotY);
-  // Serial.print(", j2PotX="); Serial.print(remoteData.j2PotX);
-  // Serial.println(", j2PotY="); Serial.println(remoteData.j2PotY);
-  // Serial.print(", buttonR1="); Serial.print(remoteData.buttonR1);
-  // Serial.print(", buttonR2="); Serial.print(remoteData.buttonR2);
-  // Serial.print(", j1Button="); Serial.print(remoteData.j1Button);
-  // Serial.print(", j2Button="); Serial.print(remoteData.j2Button);
-  // Serial.print(", buttonLB="); Serial.print(remoteData.buttonLB);
-  // Serial.print(", buttonRB="); Serial.println(remoteData.buttonRB);
-  // Serial.print(", tSwitch1="); Serial.print(remoteData.tSwitch1);
-  // Serial.print(", roll="); Serial.print(remoteData.roll);
-  // Serial.print(", pitch="); Serial.print(remoteData.pitch);
-  // Serial.print(", buttonR3="); Serial.println(remoteData.buttonR3);
-
     // 取反按钮值，使得默认显示 0 false，按下显示 1 true
   int convertedbuttonLB = !remoteData.buttonLB; // 顶部左
   int convertedbuttonRB = !remoteData.buttonRB; // 顶部右
   int convertedbuttonR1 = !remoteData.buttonR1; // 底部右按键（取反：默认0，按下1）
   int convertedbuttonR2 = !remoteData.buttonR2; // 底部左按键（取反：默认0，按下1）
-
 
   // 处理坐下/起立指令
   if (convertedbuttonR2 && robot_enabled) { // 底部左按键按下，坐下
@@ -720,10 +702,8 @@ void leg_loop()
 
     // 根据新的高度计算舵机位置
     // id 1 [0] 正面看右手，id 2 正面看左手 [1]
-    // 舵机id 1：1900（机身最矮）  2400（机身最高）2400-1900=500
-    // 舵机id 2：2300（机身最矮）  1800（机身最高）2300-1800=500
     // 2048是舵机中间位置，12是微调偏移量，8.4是系数，32是默认高度，最高80，最低32
-    // const int LEG_HEIGHT_BASE = 32; // 这值越小，机身越高，实测范围 0（最高）-52（最低）
+    // const int LEG_HEIGHT_BASE = 32; // 这值越小，机身越高，实测范围 0（最高），52（最低）
     Position[0] = 2048 + 12 + 8.4 * (left_height - LEG_HEIGHT_BASE) - leg_position_add;
     Position[1] = 2048 - 12 - 8.4 * (right_height - LEG_HEIGHT_BASE) - leg_position_add;
 
@@ -786,10 +766,8 @@ void jump_loop()
     ACC[1] = 0;
     Speed[0] = 0;
     Speed[1] = 0;
-    // Position[0] = 2048 + 12 + 8.4 * (35 - 32)=2048+12+8.4*35-8.4*32=2048+12+8.4*13=2048+12+105.2=2163; // 降低腿部高度，即车重心
-    // Position[1] = 2048 - 12 - 8.4 * (35 - 32)=2048-12-8.4*35+8.4*32=2048-12-8.4*13=2048-12-105.2=1943;
-    Position[0] = SERVO1_MIN; // 降低腿部高度，即车重心
-    Position[1] = SERVO2_MIN;
+    Position[0] = (2048 + 12 + 8.4 * (35 - 32)); // 降低腿部高度，车重心
+    Position[1] = (2048 - 12 - 8.4 * (35 - 32)); 
     sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
 
     jump_flag = 45;
@@ -799,7 +777,6 @@ void jump_loop()
   if (jump_flag > 350) //  2000=6s ,1s=2000/6=333.33
   {
     jump_flag = 0; // 跳跃过程结束
-
   }
   
 }
@@ -945,12 +922,13 @@ void blinkLed() {
 void resetToDefault() {
 
     angle_zeropoint = 5;
-
+    original_angle_zeropoint = 5;
     LQR_speed = 0;
     LQR_distance = 0;
     speed_control = 0;
     distance_control = 0;
-    distance_zeropoint =  0.5f;
+    // 需要将位移零点设置为当前位置
+    distance_zeropoint =  (-0.5) * (motor1.shaft_angle + motor2.shaft_angle);
     LQR_u = 0;
     
     // YAW轴控制数据
@@ -970,7 +948,6 @@ void resetToDefault() {
 
     pid_lqr_u.error_prev = 0;
 
-  
 }
 
 // 优化的舵机控制函数，避免舵机发热
