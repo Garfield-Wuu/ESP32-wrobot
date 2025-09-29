@@ -7,6 +7,7 @@ Copyright (c) 2024 Mu Shibo
 2025-09-14 增加坐下和起立功能。
 2025-09-16 修复舵机发热问题。
 2025-09-19 实现向前跳跃，运动中跳跃，落地平衡功能。
+2025-09-29 将舵机标定2048位置统一为大腿与小腿碰到一起的位置
 世博开源轮足优化版-TOMMY版本项目地址： https://gitee.com/myperworld/wrobot
 ----------------------------------------------------------------------------- */
 
@@ -60,16 +61,14 @@ MPU6050 mpu6050(I2Ctwo);
 #define pi 3.1415927
 
 // 舵机位置限制参数
-#define  LEG_HEIGHT_BASE 20  // 腿部默认高度基准值，根据公式值越小，机身越高， 实测范围 0（最高），52（最低）
-#define SERVO1_MIN  (2048 + 12 + 8.4 * (35 - 52)) // 舵机1最低 从小车正面看右手
-#define SERVO2_MIN  (2048 - 12 - 8.4 * (35 - 52)) // 舵机2最低 从小车正面看左手
-#define SERVO1_MAX (2048 + 12 + 8.4 * (35 - 0)) // 舵机1最高
-#define SERVO2_MAX (2048 - 12 - 8.4 * (35 - 0)) // 舵机2最高 
-
-// 腿部舵机全局变量
-int lastPosition0 = 2048;
-int lastPosition1 = 2048;
 #define SERVO_DEAD_ZONE 5  // 设置死区阈值 最小更新间隔(ms)
+#define LEG_HEIGHT_BASE 20  // 腿部默认高度基准值，值越小，机身越高， 实测范围 -10（最高），52（最低）
+#define SERVO1_MIN  2048 // 舵机1最低位置，大腿与小腿碰到一起，从小车正面看右手边舵机
+#define SERVO2_MIN  2048 // 舵机2最低位置，大腿与小腿碰到一起， 从小车正面看左手
+#define SERVO1_MAX (2048 + 12 + 8.4 * (35 + 10)) // 舵机1最高
+#define SERVO2_MAX (2048 - 12 - 8.4 * (35 + 10)) // 舵机2最高 
+int lastPosition0 = SERVO1_MIN;
+int lastPosition1 = SERVO2_MIN;
 
 // LQR自平衡控制器参数
 float LQR_angle = 0;
@@ -113,7 +112,7 @@ int BAT_PIN = 35; // select the input pin for the ADC
 static esp_adc_cal_characteristics_t adc_chars;
 static const adc1_channel_t channel = ADC1_CHANNEL_7;
 static const adc_bits_width_t width = ADC_WIDTH_BIT_12;
-static const adc_atten_t atten = ADC_ATTEN_DB_11;
+static const adc_atten_t atten = ADC_ATTEN_DB_12;
 static const adc_unit_t unit = ADC_UNIT_1;
 
 int loopCounter = 0; // loop函数执行计数
@@ -249,20 +248,19 @@ void setup()
   Serial.begin(115200);   // 通讯串口
   Serial2.begin(1000000); // 腿部sts舵机
 
-  // Wifi初始化 - 修改：设置通道为6
-  WiFi.mode(WIFI_STA); // 设置为STA模式
-  // 设置WiFi通道为6
-  esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
+  // 模式1：适配遥控器模式，设置WiFi通道为6
+  // WiFi.mode(WIFI_STA); // 设置为STA模式
+  // esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE); // 设置WiFi通道为6，为了适配遥控器模式
   
-  // Wifi初始化
-  // WiFi_SetAP(); 
+  // 模式2：适配小车wifi热点模式
+  WiFi_SetAP(); // 打开这行注释就能开启热点模式
+
   webserver.begin();
   webserver.on("/", HTTP_GET, basicWebCallback);
   websocket.begin();
   websocket.onEvent(webSocketEventCallback);
 
   // 初始化ESP-NOW
-  // WiFi.mode(WIFI_STA); // 打开这行注释就能开启sta模式，同时默认关闭ap热点模式，省电+稳定，而且不会影响espnow通信和整体代码框架
   if (esp_now_init() != ESP_OK) {
     Serial.println("Error initializing ESP-NOW");
     return;
@@ -280,10 +278,8 @@ void setup()
   ACC[1] = 30;
   Speed[0] = 400;
   Speed[1] = 400;
-  Position[0] = 2048;
-  Position[1] = 2048;
-  // Position[0] = SERVO1_MIN;
-  // Position[1] = SERVO2_MIN;
+  Position[0] = SERVO1_MIN;
+  Position[1] = SERVO2_MIN;
   // 舵机(ID1/ID2)以最高速度V=2400步/秒，加速度A=50(50*100步/秒^2)，运行至各自的Position位置
   sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
 
@@ -463,7 +459,6 @@ void loop()
       resetToDefaultCounter++;
       motor1.target = 0;
       motor2.target = 0;
-      // Serial.println("resetToDefault");
   }
 
   if( abs(LQR_angle) < 25.0f){
@@ -501,7 +496,6 @@ void loop()
     } else {
       // 跳跃结束，重置状态
       forward_jump_flag = 0;
-
       wrobot.dir = 5; // 跳跃
     }
   }
@@ -766,8 +760,8 @@ void jump_loop()
     ACC[1] = 0;
     Speed[0] = 0;
     Speed[1] = 0;
-    Position[0] = (2048 + 12 + 8.4 * (35 - 32)); // 降低腿部高度，车重心
-    Position[1] = (2048 - 12 - 8.4 * (35 - 32)); 
+    Position[0] = (2048 + 12 + 8.4 * (35 - 30)); // 不能是SERVO1_MIN值，防止腿部碰撞
+    Position[1] = (2048 - 12 - 8.4 * (35 - 30)); 
     sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
 
     jump_flag = 45;
