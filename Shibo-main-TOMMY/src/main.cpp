@@ -81,8 +81,8 @@ float gyro_control = 0;
 float speed_control = 0;
 float distance_control = 0;
 float LQR_u = 0;
-float angle_zeropoint = 5;  // 5 设定默认俯仰角度，向前到正，向后倒负
-float original_angle_zeropoint = 5; // 保存原始的角度零点
+float angle_zeropoint = 8;  // 5 设定默认俯仰角度，向前到正，向后倒负
+float original_angle_zeropoint = 8; // 保存原始的角度零点
 float distance_zeropoint =  0.5f; // 轮部位移零点偏置
 
 // YAW轴控制数据
@@ -167,8 +167,7 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   // 处理坐下/起立指令
   if (convertedbuttonR2 && robot_enabled) { // 底部左按键按下，坐下
     robot_enabled = false;
-    sitting_down = true; // 标记开始坐下动作
-    original_angle_zeropoint = angle_zeropoint; // 保存当前的角度零点
+    sitting_down = true; // 标记开始坐下动作保存当前的角度零点
   }
   if (convertedbuttonR1 && !robot_enabled) { // 底部右按键按下，起立
     robot_enabled = true;
@@ -722,27 +721,8 @@ void jump_loop()
   // 跳跃，腿部以最快速度伸到最长
   // if ((wrobot.dir_last == 5) && (wrobot.dir == 4) && (jump_flag == 0))
 
-   // 缩到最低，开启jump_flag计数
-  if ((wrobot.dir == 5) && (jump_flag == 0))
-  { 
-      ACC[0] = 150;
-      ACC[1] = 150;
-      Speed[0] = 300;
-      Speed[1] = 300;
-      Position[0] = SERVO1_MIN; 
-      Position[1] = SERVO2_MIN;
-      sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
-      
-      jump_flag = 1;
-  }
-
-  if (jump_flag > 0) // 跳跃计数;
-  {
-    jump_flag ++;
-  }
-
   // 跳跃开始
-  if(jump_flag == 20)
+  if ((wrobot.dir == 5) && (jump_flag == 0))
   {
     ACC[0] = 0;
     ACC[1] = 0;
@@ -751,6 +731,13 @@ void jump_loop()
     Position[0] = SERVO1_MAX; 
     Position[1] = SERVO2_MAX;
     sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
+    
+    jump_flag = 1;
+  }
+
+  if (jump_flag > 0) // 跳跃计数;
+  {
+    jump_flag ++;
   }
 
    // 跳跃中，腿部缩起来
@@ -760,10 +747,10 @@ void jump_loop()
     ACC[1] = 0;
     Speed[0] = 0;
     Speed[1] = 0;
-    Position[0] = (2048 + 12 + 8.4 * (35 - 30)); // 不能是SERVO1_MIN值，防止腿部碰撞
-    Position[1] = (2048 - 12 - 8.4 * (35 - 30)); 
+    Position[0] = (2048 + 12 + 8.4 * (35 - 25)); // 不能是SERVO1_MIN值，防止腿部碰撞，减号后的值越小，机身越高
+    Position[1] = (2048 - 12 - 8.4 * (35 - 25)); 
     sms_sts.SyncWritePosEx(ID, 2, Position, Speed, ACC);
-
+    resetToDefault();
     jump_flag = 45;
   }
 
@@ -915,14 +902,14 @@ void blinkLed() {
 // 重置到默认参数状态，用于自平衡起立
 void resetToDefault() {
 
-    angle_zeropoint = 5;
-    original_angle_zeropoint = 5;
+    angle_zeropoint = original_angle_zeropoint;
     LQR_speed = 0;
     LQR_distance = 0;
     speed_control = 0;
     distance_control = 0;
     // 需要将位移零点设置为当前位置
-    distance_zeropoint =  (-0.5) * (motor1.shaft_angle + motor2.shaft_angle);
+    // distance_zeropoint =  (-0.5) * (motor1.shaft_angle + motor2.shaft_angle);
+    distance_zeropoint = 0;
     LQR_u = 0;
     
     // YAW轴控制数据
