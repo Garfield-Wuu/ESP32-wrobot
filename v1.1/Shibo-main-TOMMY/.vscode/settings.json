@@ -1,0 +1,31 @@
+{
+    "cmake.sourceDirectory": "D:/esp32/platformio/shibo/Shibo-main-V4-ESPNOW/lib/ArduinoJson/extras/tests/JsonSerializer",
+    "files.associations": {
+        "istream": "cpp",
+        "ostream": "cpp",
+        "algorithm": "cpp",
+        "iterator": "cpp",
+        "random": "cpp",
+        "atomic": "cpp",
+        "cstdint": "cpp",
+        "memory": "cpp",
+        "optional": "cpp",
+        "streambuf": "cpp",
+        "tuple": "cpp",
+        "array": "cpp",
+        "deque": "cpp",
+        "string": "cpp",
+        "unordered_map": "cpp",
+        "unordered_set": "cpp",
+        "vector": "cpp",
+        "string_view": "cpp",
+        "initializer_list": "cpp",
+        "limits": "cpp",
+        "cmath": "cpp",
+        "map": "cpp",
+        "fstream": "cpp",
+        "utility": "cpp",
+        "type_traits": "cpp",
+        "thread": "cpp"
+    }
+}
