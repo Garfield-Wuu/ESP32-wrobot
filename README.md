@@ -27,6 +27,7 @@
           删除了其他无用页面和代码，只保留main.cpp核心页面。
 
 2025-10-10 v1.2版本改为通过xbox系列手柄进行遥控,并增加智能模式和手动模式
+2025-10-17 优化xbox，盖世小鸡蓝牙手柄控制，增加动作集控制
 
 世博轮组开源地址github:
 https://github.com/MuShibo/Micro-Wheeled_leg-Robot
@@ -34,11 +35,10 @@ https://github.com/MuShibo/Micro-Wheeled_leg-Robot
 TOMMY优化版本项目地址：
 https://gitee.com/myperworld/wrobot
 
-
 世博轮足配件以及遥控器链接地址：
 https://www.goofish.com/item?id=855415907884&categoryId=50023914
 
-QQ交流群：991727288
+所有文件在QQ群，欢迎交流：991727288（群一），156132500（群二）
 
 后续还会更新，敬请关注小红书或者B站。
 B站演示地址：https://space.bilibili.com/25336365
