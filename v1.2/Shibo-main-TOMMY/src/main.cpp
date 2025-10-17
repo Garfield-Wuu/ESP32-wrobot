@@ -292,10 +292,10 @@ void setup()
 
 void loop()
 {
-  
  
   handleLEDBlink();       // 处理LED闪烁
   process_xbox_notif();   // 处理xbox手柄通知
+  updateXboxVibration();  // 手柄震动状态
   
   bat_check();            // 电压检测
   delayMicroseconds(1500);
@@ -484,6 +484,8 @@ void lqr_balance_loop()
       // Serial.print(robot_speed_diff);
       // Serial.print(",jump_flag:");
       // Serial.println(jump_flag); // 120左右
+
+      XboxKeyVibration(); // 落地手柄震动
 
       if( jump_flag ){ // 落地点作为新的位移零点
          resetZeroPoint(); 
@@ -709,7 +711,7 @@ void yaw_loop()
     wrobot.height = lpf_height(wrobot.height);
 
     // 增加rgb效果
-    if(abs(wrobot.joyx) > 30){
+    if(abs(wrobot.joyx) > 50){
        if(!isBlinking){  // 防止重复启动闪烁
         isBlinking = true;
         blinkCount = 0;  // 重置闪烁计数
@@ -910,6 +912,11 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     currentStepIndex = 0;
   }
   last_btnA = remoteData.btnA;
+
+  // trigRT 根据扳机键按压力度调整振动力度
+  if (xboxController.xboxNotif.trigRT > 0) {
+      XboxtrigRTVibration();
+  }
 
 }
 
