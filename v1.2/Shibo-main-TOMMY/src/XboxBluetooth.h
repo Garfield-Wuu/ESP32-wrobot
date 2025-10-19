@@ -127,7 +127,7 @@ void process_xbox_notif() {
     processControllerData(xboxController.xboxNotif);
   }else{
      if(wasConnected){ // 原来是链接成功的，说明断了
-        XboxKeyVibration(80,1000);
+        XboxKeyVibration(80);
         wasConnected = 0;
     }
   }
