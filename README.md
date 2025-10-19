@@ -11,8 +11,8 @@ https://www.goofish.com/item?id=855415907884&categoryId=50023914
 
 所有文件在QQ群，欢迎交流：991727288（群一），156132500（群二）
 
-后续还会更新，敬请关注小红书或者B站。
 B站演示地址：https://space.bilibili.com/25336365
+
 小红书地址：https://www.xiaohongshu.com/user/profile/57be8bdd5e87e704cd7c9fe7
 
 
