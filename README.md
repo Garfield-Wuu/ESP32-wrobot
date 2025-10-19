@@ -15,6 +15,9 @@ https://www.goofish.com/item?id=855415907884&categoryId=50023914
 B站演示地址：https://space.bilibili.com/25336365
 小红书地址：https://www.xiaohongshu.com/user/profile/57be8bdd5e87e704cd7c9fe7
 
+
+======================================================================================
+
 更新日志；
 2025-08-16
 优化了原世博开源轮足代码，使用的是vscode platformio。
