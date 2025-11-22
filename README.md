@@ -58,4 +58,4 @@ B站演示地址：https://space.bilibili.com/25336365
 
 2025-10-30 v1.2增加重力感应，主打身段要柔软。
 
-2025-11-22 v1.3增加一个简单的越障模式https://www.bilibili.com/video/BV1K5U4BBEwZ/。
+2025-11-22 v1.3增加一个简单的越障模式。遥控器右边的扳手键，根据按压程度，对不同高度进行越障。https://www.bilibili.com/video/BV1K5U4BBEwZ/。
