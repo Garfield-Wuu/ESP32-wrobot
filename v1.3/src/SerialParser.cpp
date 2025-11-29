@@ -38,6 +38,34 @@ void parseSingleParam(char* cmd) {
     pid_super_balance.D = param_val;
   } else if (strcmp(param_name, "zaccel_threshold") == 0) {
     zaccel_threshold = param_val;
+  // } else if (strcmp(param_name, "go_shrink_v") == 0) {
+  //   go_shrink_v = param_val;
+  // } else if (strcmp(param_name, "servo_up_height") == 0) {
+  //   servo_up_height = param_val;
+  // } else if (strcmp(param_name, "servo_down_height") == 0) {
+  //   servo_down_height = param_val;
+  // } else if (strcmp(param_name, "servo_down_count_max") == 0) {
+  //   servo_down_count_max = param_val;
+
+
+  } else if (strcmp(param_name, "mid_obstacle_pitch") == 0) {
+    mid_obstacle_pitch = param_val;
+  } else if (strcmp(param_name, "mid_servo_up_height") == 0) {
+    mid_servo_up_height = param_val;
+  } else if (strcmp(param_name, "mid_servo_down_height") == 0) {
+    mid_servo_down_height = param_val;
+  } else if (strcmp(param_name, "mid_motor_target") == 0) {
+    mid_motor_target = param_val;
+
+  } else if (strcmp(param_name, "high_obstacle_pitch") == 0) {
+    high_obstacle_pitch = param_val;
+  } else if (strcmp(param_name, "high_servo_up_height") == 0) {
+    high_servo_up_height = param_val;
+  } else if (strcmp(param_name, "high_servo_down_height") == 0) {
+    high_servo_down_height = param_val;
+  } else if (strcmp(param_name, "high_motor_target") == 0) {
+    high_motor_target = param_val;
+
   } else {
     Serial.println("参数名错误！");
     return;

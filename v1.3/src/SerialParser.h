@@ -10,7 +10,22 @@
 extern PIDController pid_super_balance;
 extern float zaccel_threshold;
 
-// 串口缓冲区全局变量（定义在 SerialParser.cpp 中）
+
+// extern float obstacle_pitch;
+// extern int servo_up_height;
+// extern int servo_down_height;
+// extern float motor_target;  
+
+extern float mid_obstacle_pitch ;
+extern int mid_servo_up_height;
+extern int mid_servo_down_height; 
+extern float mid_motor_target;
+
+extern float high_obstacle_pitch;
+extern int high_servo_up_height;
+extern int high_servo_down_height; 
+extern float high_motor_target;
+
 extern char serial_buf[32];
 extern uint8_t buf_idx;
 
