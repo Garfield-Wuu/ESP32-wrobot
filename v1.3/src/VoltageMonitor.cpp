@@ -41,7 +41,8 @@ void bat_check()
       digitalWrite(LED_BAT, HIGH);
     }else{
       digitalWrite(LED_BAT, LOW);
-      startLEDBlink(CRGB::Red, 200, 5);
+
+      startLEDBlink(CRGB::Red, 200, 5); // rgb 红灯闪烁
     }
     bat_check_num = 0;
   }
