@@ -8,6 +8,7 @@
 // -------------------------- 全局对象声明（与 main.cpp 中定义一致）--------------------------
 // 这些对象在 main.cpp 中定义，此处用 extern 声明供 SerialParser 访问
 extern PIDController pid_super_balance;
+extern PIDController pid_speed;
 extern float zaccel_threshold;
 
 

@@ -30,11 +30,11 @@ void parseSingleParam(char* cmd) {
   float param_val = atof(eq_pos + 1);  // 转为浮点值
 
   // 匹配参数名并赋值（访问全局对象，已在 SerialParser.h 中声明）
-  if (strcmp(param_name, "Kp") == 0) {
+  if (strcmp(param_name, "kp") == 0) {
     pid_super_balance.P = param_val;
-  } else if (strcmp(param_name, "Ki") == 0) {
+  } else if (strcmp(param_name, "ki") == 0) {
     pid_super_balance.I = param_val;
-  } else if (strcmp(param_name, "Kd") == 0) {
+  } else if (strcmp(param_name, "kd") == 0) {
     pid_super_balance.D = param_val;
   } else if (strcmp(param_name, "zaccel_threshold") == 0) {
     zaccel_threshold = param_val;
