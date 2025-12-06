@@ -31,13 +31,18 @@ void parseSingleParam(char* cmd) {
 
   // 匹配参数名并赋值（访问全局对象，已在 SerialParser.h 中声明）
   if (strcmp(param_name, "kp") == 0) {
-    pid_super_balance.P = param_val;
+    pid_speed.P = param_val;
   } else if (strcmp(param_name, "ki") == 0) {
-    pid_super_balance.I = param_val;
+    pid_speed.I = param_val;
   } else if (strcmp(param_name, "kd") == 0) {
-    pid_super_balance.D = param_val;
+    pid_speed.D = param_val;
+
   } else if (strcmp(param_name, "zaccel_threshold") == 0) {
     zaccel_threshold = param_val;
+
+  } else if (strcmp(param_name, "dragon_joyx_factor") == 0) {
+    dragon_joyx_factor = param_val;
+
   // } else if (strcmp(param_name, "go_shrink_v") == 0) {
   //   go_shrink_v = param_val;
   // } else if (strcmp(param_name, "servo_up_height") == 0) {

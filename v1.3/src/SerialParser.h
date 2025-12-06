@@ -10,6 +10,7 @@
 extern PIDController pid_super_balance;
 extern PIDController pid_speed;
 extern float zaccel_threshold;
+extern float dragon_joyx_factor;
 
 
 // extern float obstacle_pitch;
