@@ -271,17 +271,22 @@ typedef struct
 Wrobot wrobot;
 
 // 云台舵机控制引脚
-#define SERVO1_PIN 15  // 底部舵机   S1   
-#define SERVO2_PIN 4  // 摄像头舵机 S2  
+#define FRONTIER_SERVO_PIN 36  // 前档舵机   S1 4   
+#define CAM_BOTTOM_SERVO_PIN 15  // 云台底座   S1 15   
+#define CAM_FIX_SERVO_PIN 4  // 固定摄像头舵机 S2   4
 
-// 创建两个舵机对象
-Servo servo1;
-Servo servo2;
+// 创建舵机对象
+Servo frontier_servo;
+Servo cam_bottom_servo;
+Servo cam_fix_servo; 
 
 // 舵机角度变量
-int servo1_angle = 90;  // 云台底座舵机初始角度
-int servo2_angle = 90;  // 摄像头旋转舵机初始角度
+int frontier_servo_angle = 0;      // 前档舵机
 
+int cam_bottom_servo_angle = 90;  // 云台底座舵机初始角度 左右旋转 S1
+int cam_fix_servo_angle = 90;     // 摄像头舵机初始角度 上下旋转 S2
+
+// （暂时无用）
 float servo1_joyx_factor = 0.1f; // 舵机1 云台底座舵机 旋转 系数，水平的，所以是x
 float servo2_joyy_factor = 0.5f; // 舵机2 摄像头舵机 旋转 系数，上下的，所以是y
 
@@ -376,12 +381,17 @@ void setup()
   xboxControllerInit();
 
   // 初始化云台两个舵机
-  servo1.attach(SERVO1_PIN);
-  servo2.attach(SERVO2_PIN);
+  cam_bottom_servo.attach(CAM_BOTTOM_SERVO_PIN);
+  cam_fix_servo.attach(CAM_FIX_SERVO_PIN);
 
   // 初始位置：两个舵机都转到90度
-  servo1.write(90);  // 正面看90度正面，0度右手，180度左手
-  servo2.write(90);  // 摄像头朝上180度，朝下30度
+  cam_bottom_servo.write(cam_bottom_servo_angle);  // 正面看90度正面，0度右手，180度左手
+  cam_fix_servo.write(cam_fix_servo_angle);  // 摄像头朝上180度，朝下30度
+  
+  // 前档舵机
+  frontier_servo.attach(FRONTIER_SERVO_PIN);
+  frontier_servo.write(frontier_servo_angle);  // 摄像头朝上180度，朝下30度
+
   delay(100);
 }
 
@@ -1093,7 +1103,7 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     }
 
     // 左右转向 左摇杆X轴：先映射到-100~100，再按比例放大到-100~100
-    if(!dragon_head_mode){ // 双手控制模式
+    if(!dragon_head_mode){ // 不是龙头模式，左摇杆控制旋转
       convertedJ1PotX = constrain(
         map(remoteData.joyLHori, 0, 65535, -100, 100),  
         -100, 100
@@ -1107,7 +1117,7 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
         wrobot.joyx = 0;
       }
 
-    }else{ // 龙头模式
+    }else{ // 龙头模式 右摇杆控制旋转，左摇杆不控制旋转
       convertedJ2PotX = constrain(
         map(remoteData.joyRHori, 0, 65535, -100, 100),  
         -100, 100
@@ -1125,17 +1135,18 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     last_convertedJ1PotX = convertedJ1PotX;
     last_convertedJ2PotX = convertedJ2PotX;
 
-    // 控制摄像头舵机S2
-    convertedJ1PotY = constrain(
-      map(remoteData.joyLVert, 0, 65535, -100, 100),  
-      -100, 100
-    );
-    if(abs(convertedJ1PotY) > deadZone) { // 上下运动  -100 到 100
-      servo2_angle = map( convertedJ1PotY, -100, 100, 160, 20);
-      servo2_angle = constrain(servo2_angle, 0, 180);
-      servo2.write(servo2_angle);
+    if(dragon_head_mode){ // 龙头模式，左摇杆控制云台
+      cam_bottom_servo_angle = constrain( // 左右
+        map(remoteData.joyLHori, 0, 65535, 0, 180),  
+        0, 180
+      );
+      cam_fix_servo_angle = constrain(
+        map(remoteData.joyLVert, 0, 65535, 180, 0),  
+        0, 180
+      );
+      setCameraServoAngles(cam_bottom_servo_angle, cam_fix_servo_angle);
     }
-   
+     
     // 智能计算wrobot.height ，根据前后速度，
     // convertedJ2PotY 范围-100到100，默认0，输出范围30（最矮）-50（最高）, 默认 50
     // wrobot.height 0 最矮，50最高
@@ -1146,55 +1157,46 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     // // 右摇摆
     if(remoteData.btnDirRight) { 
       // roll_adjust += 0.20;
-
-      isExecutingAction = true;          // 标记开始执行动作
-      currentAction = &action_step_right; // 指定执行的动作
-      stepStartTime = millis();          // 记录第一步开始时间
-      currentStepIndex = 0;              // 从第一步开始
+      pitch_adjust += 0.20;
+      // isExecutingAction = true;          // 标记开始执行动作
+      // currentAction = &action_step_right; // 指定执行的动作
+      // stepStartTime = millis();          // 记录第一步开始时间
+      // currentStepIndex = 0;              // 从第一步开始
 
     }
     // 左摇摆
     if(remoteData.btnDirLeft) { 
       // roll_adjust -= 0.20;
-      isExecutingAction = true;          // 标记开始执行动作
-      currentAction = &action_step_left; // 指定执行的动作
-      stepStartTime = millis();          // 记录第一步开始时间
-      currentStepIndex = 0;              // 从第一步开始
+      pitch_adjust -= 0.20;
+      // isExecutingAction = true;          // 标记开始执行动作
+      // currentAction = &action_step_left; // 指定执行的动作
+      // stepStartTime = millis();          // 记录第一步开始时间
+      // currentStepIndex = 0;              // 从第一步开始
     }
-
-    // 前倾
-    // if(remoteData.btnDirRight) { 
-    //   pitch_adjust += 0.20;
-    // }
-    // 后仰
-    // if(remoteData.btnDirLeft) { 
-    //   pitch_adjust -= 0.20;
-    // }
-
 
     // 抬升
     if(remoteData.btnDirUp) { 
-      // leg_height_base -= 0.20;
+      leg_height_base -= 0.20;
       // Serial.print("leg_height_base");
       // Serial.println(leg_height_base);
 
-      isExecutingAction = true;          // 标记开始执行动作
-      currentAction = &action_step_up; // 指定执行的动作
-      stepStartTime = millis();          // 记录第一步开始时间
-      currentStepIndex = 0;              // 从第一步开始
+      // isExecutingAction = true;          // 标记开始执行动作
+      // currentAction = &action_step_up; // 指定执行的动作
+      // stepStartTime = millis();          // 记录第一步开始时间
+      // currentStepIndex = 0;              // 从第一步开始
 
     }
 
     // 下降
     if(remoteData.btnDirDown) { 
-      // leg_height_base += 0.20;
+      leg_height_base += 0.20;
       // Serial.print("leg_height_base");
       // Serial.println(leg_height_base);
 
-      isExecutingAction = true;          // 标记开始执行动作
-      currentAction = &action_step_down; // 指定执行的动作
-      stepStartTime = millis();          // 记录第一步开始时间
-      currentStepIndex = 0;              // 从第一步开始
+      // isExecutingAction = true;          // 标记开始执行动作
+      // currentAction = &action_step_down; // 指定执行的动作
+      // stepStartTime = millis();          // 记录第一步开始时间
+      // currentStepIndex = 0;              // 从第一步开始
     }
 
     // 还原
@@ -1213,7 +1215,17 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
 
   // 左扳机 rgb led 上键 闪烁6次：红红黄黄绿绿
   if(remoteData.trigLT && !isBlinking){
-     startColorSequenceBlink();
+    startColorSequenceBlink();
+  }
+
+  // 控制前档舵机
+  if(remoteData.trigLT){
+    frontier_servo_angle = map(remoteData.trigLT, 0, 1023, 0, 180);
+    setFrontierServoAngles(frontier_servo_angle);
+  }
+  if(!remoteData.trigLT){
+    frontier_servo_angle = 0;
+    setFrontierServoAngles(frontier_servo_angle);
   }
 
   // 跳跃 右摇杆按键
@@ -1533,21 +1545,26 @@ void obstacle_cancel()
     obstacle_mode = false; // 跳出越障模式
 }
 
-// 添加舵机控制函数
-void setServoAngles(int s1, int s2) {
+// 控制摄像头舵机
+void setCameraServoAngles(int s1, int s2) {
   // 限制角度在0-180度范围内
-  servo1_angle = constrain(s1, 0, 180);
-  servo2_angle = constrain(s2, 0, 180);
+  cam_bottom_servo_angle = constrain(s1, 0, 180);
+  cam_fix_servo_angle = constrain(s2, 0, 180);
   
   // 控制舵机转动
-  servo1.write(servo1_angle);
-  servo2.write(servo2_angle);
+  cam_bottom_servo.write(cam_bottom_servo_angle);
+  cam_fix_servo.write(cam_fix_servo_angle);
   
   // 反馈执行结果
-  Serial.print("执行成功：");
-  Serial.print("舵机1转到 ");
-  Serial.print(servo1_angle);
-  Serial.print("度，舵机2转到 ");
-  Serial.print(servo2_angle);
-  Serial.println("度");
+  // Serial.print("舵机1转到 ");
+  // Serial.print(cam_bottom_servo_angle);
+  // Serial.print("度，舵机2转到 ");
+  // Serial.print(cam_fix_servo_angle);
+  // Serial.println("度");
+}
+
+// 控制前档舵机
+void setFrontierServoAngles(int servo_angle) {
+  servo_angle = constrain(servo_angle, 0, 180);
+  frontier_servo.write(frontier_servo_angle);
 }

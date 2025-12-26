@@ -39,6 +39,8 @@ void parseSingleParam(char* cmd);
 
 // 舵机控制函数声明
 void parseServoCommand(char* cmd);
-void setServoAngles(int s1, int s2);
+
+void setCameraServoAngles(int s1, int s2);
+void setFrontierServoAngles(int servo_angle);
 
 #endif // SERIAL_PARSER_H

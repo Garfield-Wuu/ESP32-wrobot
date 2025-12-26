@@ -43,9 +43,9 @@ void parseServoCommand(char* cmd) {
   int angle1 = atoi(s1Ptr + 3);  // "S1:"占3个字符，跳过它们取数值
   int angle2 = atoi(s2Ptr + 3);  // "S2:"占3个字符，跳过它们取数值
 
-  // 调用main.cpp中的舵机控制函数
-  // Serial.println("angle1:" + String(angle1) + ", angle2:" + String(angle2));
-  setServoAngles(angle1, angle2);
+  // 调用摄像头舵机控制函数
+  setCameraServoAngles(angle1, angle2);
+ 
 }
 
 
