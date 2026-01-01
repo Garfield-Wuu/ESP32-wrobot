@@ -25,7 +25,7 @@ void yaw_loop();
 void leg_loop();
 void jump_loop();
 
-void cancel_super_mode();
+void cancel_trace_mode();
 
 // 跨越障碍函数
 void obstacle_detect(); // 越障高度检测
@@ -39,8 +39,6 @@ void jump_charge(); // 腿部弯曲（蓄能）
 // 动作处理函数
 void processControllerData(const XboxControllerNotificationParser& data);
 void runActionSequence();
-
-
 
 const int deadZone = 10; // 摇杆死区阈值
 int trigRT = 0;
@@ -62,7 +60,15 @@ bool last_btnStart = 0;
 bool last_btnShare = 0;
 bool last_joyRHori = 0;
 bool last_joyLHori = 0;
-
+bool last_joyLVert = 0;
+int convertedJ1PotX;
+int convertedJ1PotY;
+int convertedJ2PotX;
+int convertedJ2PotY;
+int last_convertedJ1PotX;
+int last_convertedJ1PotY;
+int last_convertedJ2PotX;
+int last_convertedJ2PotY;
 
 /************实例定义*************/
 
@@ -217,17 +223,12 @@ int high_servo_up_height = 380; // +390=MAX
 int high_servo_down_height = 0; 
 float high_motor_target = -9.0f;
 
-// 超级平衡模式参数
-bool super_balance_mode = false; // 超级平衡模式
-PIDController pid_super_balance(11.5, 0, 0, 100000, 8); // 适配joyy实际需求
 
 // 舵机中位校准
 int calibrationOfs_flag = 0;
 
 // 倒地恢复计数
 int fallRecoveryResetCounter = 0;
-
-// 快速下坠状态标志
 
 // 开机默认坐下 修改
 bool robot_enabled = false; // 开机禁用平衡，默认坐下
@@ -246,13 +247,8 @@ RobotAction* currentAction = NULL;
 
 //  龙头模式
 bool dragon_head_mode = false; // 龙头模式标志
-float dragon_joyx_factor = 1.0f;
-int convertedJ1PotX;
-int convertedJ1PotY;
-int convertedJ2PotX;
-int last_convertedJ1PotX;
-int last_convertedJ1PotY;
-int last_convertedJ2PotX;
+float dragon_joyx_factor = 0.8f;
+
 
 typedef struct
 {
@@ -271,25 +267,31 @@ typedef struct
 Wrobot wrobot;
 
 // 云台舵机控制引脚
-#define FRONTIER_SERVO_PIN 36  // 前档舵机   S1 4   
-#define CAM_BOTTOM_SERVO_PIN 15  // 云台底座   S1 15   
-#define CAM_FIX_SERVO_PIN 4  // 固定摄像头舵机 S2   4
+#define FRONTIER_SERVO_PIN 15  // 前档舵机  
+#define CAM_FIX_SERVO_PIN 4  // 固定摄像头舵机 S2  ,左右旋转是S1
 
 // 创建舵机对象
 Servo frontier_servo;
-Servo cam_bottom_servo;
 Servo cam_fix_servo; 
 
-// 舵机角度变量
-int frontier_servo_angle = 0;      // 前档舵机
+// 追踪模式
+bool trace_mode = false; // 追踪模式整体标志
+bool trace_ob_flag = false; // 是否追踪到位
+int joyx_servo = 9999;
 
-int cam_bottom_servo_angle = 90;  // 云台底座舵机初始角度 左右旋转 S1
-int cam_fix_servo_angle = 90;     // 摄像头舵机初始角度 上下旋转 S2
+PIDController pid_trace_joyx(0.5, 0, 0, 100000, 100);
 
-// （暂时无用）
-float servo1_joyx_factor = 0.1f; // 舵机1 云台底座舵机 旋转 系数，水平的，所以是x
-float servo2_joyy_factor = 0.5f; // 舵机2 摄像头舵机 旋转 系数，上下的，所以是y
+// 摄像头舵机
+int current_s2 = 90;       // 记录舵机最新角度，初始为中位
+// float pid_trace_joyy_p = 0.045f;   // P系数
+// float pid_trace_joyy_d = 0.0f;   // D系数
 
+// 摄像头舵机 PD 控制器参数
+float pid_trace_joyy_p = 0.07f;   // 比例系数（P）
+float pid_trace_joyy_d = 0.01f;    // 微分系数（D），可根据实际调试调整
+int pid_trace_joyy_output_limit = 10; // PD输出限幅（单次最大调整角度）
+int last_dy = 0;                   // 上一次的y轴偏差
+unsigned long last_dy_time = 0;    // 上一次计算偏差的时间戳
 
 void setup()
 {
@@ -381,16 +383,12 @@ void setup()
   xboxControllerInit();
 
   // 初始化云台两个舵机
-  cam_bottom_servo.attach(CAM_BOTTOM_SERVO_PIN);
   cam_fix_servo.attach(CAM_FIX_SERVO_PIN);
-
-  // 初始位置：两个舵机都转到90度
-  cam_bottom_servo.write(cam_bottom_servo_angle);  // 正面看90度正面，0度右手，180度左手
-  cam_fix_servo.write(cam_fix_servo_angle);  // 摄像头朝上180度，朝下30度
+  cam_fix_servo.write(current_s2);  // 摄像头朝上180度，朝下0度
   
   // 前档舵机
   frontier_servo.attach(FRONTIER_SERVO_PIN);
-  frontier_servo.write(frontier_servo_angle);  // 摄像头朝上180度，朝下30度
+  frontier_servo.write(0); 
 
   delay(100);
 }
@@ -516,9 +514,6 @@ void loop()
   // 小车坐下
   if (sitting_down) {
 
-    // 关闭超级平衡模式
-    cancel_super_mode();
-
     sitting_down ++;
 
     if (sitting_down < 15) {
@@ -616,13 +611,6 @@ void lqr_balance_loop()
     speed_target_coeff = 0.11;
   }else{
     speed_target_coeff = 0.1;
-  }
- 
-  // 超级平衡模式 误差=实际角度 - 默认零点
-  if (super_balance_mode && !is_falling && robot_enabled && !sitting_down && !jump_flag ) {
-    float balance_joyy = pid_super_balance(LQR_angle -pitch_zeropoint);
-    balance_joyy = constrain(balance_joyy, -100.0f, 100.0f); 
-    wrobot.joyy = balance_joyy;
   }
 
   speed_control = pid_speed(LQR_speed - speed_target_coeff * lpf_joyy(wrobot.joyy));  // 最大8v
@@ -960,10 +948,17 @@ void jump_loop()
 void yaw_loop()
 {
   // 跳跃中，YAW_output 设为0，避免干扰左右旋转
-  if(jump_flag) 
-  {
+  if(jump_flag){
     YAW_output = 0;
     return;
+  }
+
+  if(trace_mode){
+    if(joyx_servo!= 9999){
+      wrobot.joyx = joyx_servo;
+    }else{
+      wrobot.joyx = 0;
+    }   
   }
 
  // 1. 根据abs(wrobot.joyx)，动态设置yaw_target系数0.1~1
@@ -973,7 +968,7 @@ void yaw_loop()
 
   // 2. 根据abs(wrobot.joyx)，提高PID响应，临时放大系数
   float yaw_angle_fator = 1.0f;
-  if( wrobot.joyy == 0 && abs(wrobot.joyx) > 10 && !dragon_head_mode){ // 原地打转
+  if( wrobot.joyy == 0 && abs(wrobot.joyx) > 10 && !dragon_head_mode && !trace_mode){ // 原地打转
     yaw_angle_fator = map( abs(wrobot.joyx), 0, 100, 1.0, 2.0); 
     // 根据转向速度，智能计算wrobot.height 
     // abs(wrobot.joyx) 范围0到100，默认0，输出范围20-50,默认 30
@@ -1007,7 +1002,6 @@ void yaw_loop()
 void resetZeroPoint() {
   distance_zeropoint =  LQR_distance;
   pid_lqr_u.error_prev = 0;
-  pid_super_balance.error_prev = 0.0f; // 重置积分项
   pitch_adjust = 0.0f;
 }
 
@@ -1041,14 +1035,16 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
 //   Serial.println(str);
 
  // 正在执行动作组，忽略其他指令
-  if (isExecutingAction) {
-    return; 
-  }
+  // if (isExecutingAction) {
+  //   return; 
+  // }
 
   // 坐下
   if (remoteData.btnLB && !last_btnLB && robot_enabled) { 
     robot_enabled = false;
     sitting_down = 1; // 标记开始坐下动作保存当前的角度零点
+
+    pid_trace_joyx.P = 0.5; // 追踪模式
   }
   // 第二次按坐下，让舵机失能
   if (remoteData.btnLB && !last_btnLB && !robot_enabled) { 
@@ -1062,6 +1058,8 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     robot_enabled = true;
     sitting_down = 0; // 清除坐下动作标记
     stand_up_count ++; // 站立标志位
+
+    pid_trace_joyx.P = 0.25; // 追踪模式
   }
    last_btnRB = remoteData.btnRB;
 
@@ -1082,7 +1080,7 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
   }
 
     // 前后移动 右摇杆Y轴
-    int convertedJ2PotY = constrain(
+    convertedJ2PotY = constrain(
       map(remoteData.joyRVert, 0, 65535, 100, -100),  // 原始0~65535，目标100~-100
       -100, 100
     );
@@ -1135,18 +1133,6 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     last_convertedJ1PotX = convertedJ1PotX;
     last_convertedJ2PotX = convertedJ2PotX;
 
-    if(dragon_head_mode){ // 龙头模式，左摇杆控制云台
-      cam_bottom_servo_angle = constrain( // 左右
-        map(remoteData.joyLHori, 0, 65535, 0, 180),  
-        0, 180
-      );
-      cam_fix_servo_angle = constrain(
-        map(remoteData.joyLVert, 0, 65535, 180, 0),  
-        0, 180
-      );
-      setCameraServoAngles(cam_bottom_servo_angle, cam_fix_servo_angle);
-    }
-     
     // 智能计算wrobot.height ，根据前后速度，
     // convertedJ2PotY 范围-100到100，默认0，输出范围30（最矮）-50（最高）, 默认 50
     // wrobot.height 0 最矮，50最高
@@ -1154,57 +1140,63 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     wrobot.height = constrain(wrobot.height, 30, 50);
     wrobot.height = lpf_height(wrobot.height);
 
-    // // 右摇摆
-    if(remoteData.btnDirRight) { 
-      // roll_adjust += 0.20;
-      pitch_adjust += 0.20;
-      // isExecutingAction = true;          // 标记开始执行动作
-      // currentAction = &action_step_right; // 指定执行的动作
-      // stepStartTime = millis();          // 记录第一步开始时间
-      // currentStepIndex = 0;              // 从第一步开始
-
+    // 向右键 控制左右摇摆角度
+    if( !remoteData.btnShare && remoteData.btnDirRight) { 
+      roll_adjust += 0.20;   // 左右摇摆角度
     }
-    // 左摇摆
-    if(remoteData.btnDirLeft) { 
-      // roll_adjust -= 0.20;
-      pitch_adjust -= 0.20;
-      // isExecutingAction = true;          // 标记开始执行动作
-      // currentAction = &action_step_left; // 指定执行的动作
-      // stepStartTime = millis();          // 记录第一步开始时间
-      // currentStepIndex = 0;              // 从第一步开始
+    // 向左键  控制左右摇摆角度
+    if( !remoteData.btnShare && remoteData.btnDirLeft) { 
+      roll_adjust -= 0.20;   // 左右摇摆角度
     }
 
-    // 抬升
-    if(remoteData.btnDirUp) { 
-      leg_height_base -= 0.20;
-      // Serial.print("leg_height_base");
-      // Serial.println(leg_height_base);
 
-      // isExecutingAction = true;          // 标记开始执行动作
-      // currentAction = &action_step_up; // 指定执行的动作
-      // stepStartTime = millis();          // 记录第一步开始时间
-      // currentStepIndex = 0;              // 从第一步开始
-
+    // 向上键 控制机身升高
+    if(!remoteData.btnShare && remoteData.btnDirUp) { 
+      leg_height_base -= 0.20; // 机身升高
+    }
+    // 向下键 控制机身下降
+    if(!remoteData.btnShare && remoteData.btnDirDown) { 
+      leg_height_base += 0.20;  // 机身下降
     }
 
-    // 下降
-    if(remoteData.btnDirDown) { 
-      leg_height_base += 0.20;
-      // Serial.print("leg_height_base");
-      // Serial.println(leg_height_base);
-
-      // isExecutingAction = true;          // 标记开始执行动作
-      // currentAction = &action_step_down; // 指定执行的动作
-      // stepStartTime = millis();          // 记录第一步开始时间
-      // currentStepIndex = 0;              // 从第一步开始
+    // 截图键 + 向上键
+    if(remoteData.btnShare && remoteData.btnDirUp && !last_btnDirUp) { 
+      int new_s2 = current_s2 + 2; // ±1°调整 测试
+      setCarmeraFixServoAngles(new_s2);  // 摄像头舵机上下运动
+      // Serial.print("new_s2:");
+      // Serial.println(new_s2);
     }
+
+    // 截图键 + 向下键
+    if(remoteData.btnShare && remoteData.btnDirDown && !last_btnDirDown) { 
+      int new_s2 = current_s2 - 2; // ±1°调整 测试
+      // Serial.print("new_s2:");
+      // Serial.println(new_s2);
+      setCarmeraFixServoAngles(new_s2);  // 摄像头舵机上下运动
+    }
+
+    // 截图键 + 向右键 last_btnDirRight
+    if(remoteData.btnShare && remoteData.btnDirRight && !last_btnDirLeft) { 
+      pitch_adjust += 0.20;  // 向后倾斜
+    }
+    // 截图键 + 向左键 控制向前倾斜
+    if(remoteData.btnShare && remoteData.btnDirLeft && !last_btnDirLeft) { 
+      pitch_adjust -= 0.20;  // 向前倾斜
+    }
+
+    last_btnDirUp = remoteData.btnDirUp;
+    last_btnDirDown = remoteData.btnDirDown;
+    last_btnDirRight = remoteData.btnDirRight;
+    last_btnDirLeft = remoteData.btnDirLeft;
+
 
     // 还原
     if (remoteData.btnLS) {
       roll_adjust = original_roll_adjust; 
+      pitch_adjust = 0.0f;
       leg_height_base = original_leg_height_base;
       pitch_zeropoint = original_pitch_zeropoint;
-      pitch_adjust = 0.0f;
+      setCarmeraFixServoAngles(90);// 摄像头舵机还原
     }
 
     //  右扳机 高度向下 ：原始0-1023
@@ -1218,14 +1210,10 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     startColorSequenceBlink();
   }
 
-  // 控制前档舵机
-  if(remoteData.trigLT){
-    frontier_servo_angle = map(remoteData.trigLT, 0, 1023, 0, 180);
-    setFrontierServoAngles(frontier_servo_angle);
-  }
-  if(!remoteData.trigLT){
-    frontier_servo_angle = 0;
-    setFrontierServoAngles(frontier_servo_angle);
+  // 控制前档舵机，追踪模式下不可用，因为是自动控制
+  if(remoteData.trigLT && !trace_mode){
+    int servo_angle = map(remoteData.trigLT, 0, 1023, 0, 180);
+    setFrontierServoAngles(servo_angle);
   }
 
   // 跳跃 右摇杆按键
@@ -1288,31 +1276,24 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
   }
   last_trigRT = trigRT;
 
-  // btnShare 晃头，点头
-  if (remoteData.btnShare && !last_btnShare && robot_enabled && !isExecutingAction) {
-    isExecutingAction = true;          // 标记开始执行动作
-    currentAction = &action_say_hello; // 指定执行的动作
-    stepStartTime = millis();          // 记录第一步开始时间
-    currentStepIndex = 0;              // 从第一步开始
-  }
-  last_btnShare = remoteData.btnShare; // 更新btnY的上一次状态
-
-  // 超级平衡模式切换
+  //  追踪模式 rgb：蓝色
   if (remoteData.btnSelect && !last_btnSelect) { 
-
-      pid_super_balance.error_prev = 0.0f;
-
-      super_balance_mode = !super_balance_mode;
-      if (super_balance_mode) {
+      trace_mode = !trace_mode;
+      if (trace_mode) {
         setLEDColor(CRGB::Blue);
-        zaccel_threshold = super_zaccel_threshold;
-        resetZeroPoint(); // 重置位移零点，确保初始平衡
+        setCarmeraFixServoAngles(120);  // 摄像头舵机上下运动
       }else{
-        cancel_super_mode();
+        cancel_trace_mode();
       }
   }
-  last_btnSelect = remoteData.btnSelect;
-
+  // 已经追踪到物体 rgb：绿色
+  if (trace_mode) {
+    if(trace_ob_flag){ 
+        setLEDColor(CRGB::Green); 
+      }else{
+        setLEDColor(CRGB::Blue);
+    }
+  }
 
   // 舵机中位校准 中间十字左右键同时按下
   if (calibrationOfs_flag == 0 && remoteData.btnSelect && last_btnSelect && remoteData.btnStart && last_btnStart) { 
@@ -1320,10 +1301,10 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
       sms_sts.CalibrationOfs(ID[0]);
       sms_sts.CalibrationOfs(ID[1]);
       XboxKeyVibration(100,2000); // 震动
-      Serial.println("CalibrationOfs");
+      // Serial.println("CalibrationOfs");
   }
   if(calibrationOfs_flag > 0){
-     calibrationOfs_flag ++;;
+     calibrationOfs_flag ++;
   }
   if(calibrationOfs_flag > 500){
     calibrationOfs_flag =0;
@@ -1380,6 +1361,14 @@ void runActionSequence() {
     wrobot.speed1 = SERVO1_SPEED;
     return;
   }
+  
+  // 串口调试
+  // if(step_joyx != -1){
+  //   currentStep.joyx = (currentStep.joyx/abs(currentStep.joyx) * step_joyx);
+  // }
+  // if(step_duration != -1){
+  //   currentStep.stepDuration = step_duration;
+  // }
 
   // 更新当前步骤的控制参数
   wrobot.joyx = currentStep.joyx;
@@ -1406,14 +1395,6 @@ void runActionSequence() {
       stepStartTime = currentTime;
     }
   }
-}
-
-// 退出超级平衡模式
-void cancel_super_mode(){
-  super_balance_mode = false;
-  zaccel_threshold = normal_zaccel_threshold;
-  setLEDColor(CRGB::Black);
-  resetZeroPoint(); 
 }
 
 // 障碍检测
@@ -1545,26 +1526,104 @@ void obstacle_cancel()
     obstacle_mode = false; // 跳出越障模式
 }
 
-// 控制摄像头舵机
-void setCameraServoAngles(int s1, int s2) {
-  // 限制角度在0-180度范围内
-  cam_bottom_servo_angle = constrain(s1, 0, 180);
-  cam_fix_servo_angle = constrain(s2, 0, 180);
+// 通过偏差deviation 控制摄像头上下左右运动
+void setCameraMoveAngles(int dx, int dy) {
+
+  if(!trace_mode or dx == 9999 or dy == 9999){
+    joyx_servo = 9999;
+    trace_ob_flag = false;
+    // 重置PD控制器状态
+    last_dy = 0;
+    last_dy_time = 0;
+    return;
+  }
+
+  // 判断小车正面是否朝向物体，只需要一个区间就可以，不用必须到图像中心
+  if( abs(dx) < 40){
+    trace_ob_flag = true;
+    joyx_servo = 9999;
+    pitch_adjust = 0.0f;
+  }else{
+    trace_ob_flag = false;
+  }
+
+  // 正面追踪到物体，打开挡板，下降高度
+  if(current_s2 < 60 && dy > -20 ){ // 球到车身下方了，打球
+    setFrontierServoAngles(0); // 打球，挡板回到前方
+    leg_height_base = original_leg_height_base; // 上升
+
+  }else if(trace_ob_flag){ // 追踪到目标
+    setFrontierServoAngles(180); // 打开挡板，收到后方
+    leg_height_base = 30.0f; // 下降
+  }else{
+    leg_height_base = original_leg_height_base; // 原来高度
+  }
+
+  // 上下旋转舵机 - PD控制实现
+  if(abs(dy) > 10){ // 偏差超过阈值才进行调整
+    unsigned long current_time = millis();
+    // 首次执行初始化时间戳
+    if(last_dy_time == 0){
+      last_dy_time = current_time;
+      last_dy = dy;
+    }
+    
+    // 计算new_s2
+    unsigned long dt = max((unsigned long)1, current_time - last_dy_time);
+    float d_term = pid_trace_joyy_d * (dy - last_dy) / (float)dt * 10;
+    float p_term = pid_trace_joyy_p * dy;
+    float pd_output = p_term + d_term;
+    pd_output = constrain(pd_output, -pid_trace_joyy_output_limit, pid_trace_joyy_output_limit);
+    int new_s2 = current_s2 - (int)pd_output;
+    
+    // 更新状态变量
+    last_dy = dy;
+    last_dy_time = current_time;
+
+    // 控制舵机运动
+    setCarmeraFixServoAngles(new_s2);
+    
+  }else{
+    // 偏差过小，重置PD状态
+    last_dy = 0;
+  }
+
+  // 左右旋转，foc电机
+  if(!trace_ob_flag){ 
+    int joyx_derection = (dx > 0) ? -1 : 1;
+    joyx_servo = pid_trace_joyx(abs(dx)) * joyx_derection;
+  }
   
-  // 控制舵机转动
-  cam_bottom_servo.write(cam_bottom_servo_angle);
-  cam_fix_servo.write(cam_fix_servo_angle);
-  
-  // 反馈执行结果
-  // Serial.print("舵机1转到 ");
-  // Serial.print(cam_bottom_servo_angle);
-  // Serial.print("度，舵机2转到 ");
-  // Serial.print(cam_fix_servo_angle);
-  // Serial.println("度");
 }
 
+// 控制摄像头舵机
+void setCarmeraFixServoAngles(int servo_angle) {
+  if (abs(servo_angle - current_s2) > 1) {
+    servo_angle = constrain(servo_angle, 45, 180); // 60 -180
+    cam_fix_servo.write(servo_angle);
+    current_s2 = servo_angle;
+  }
+}
 // 控制前档舵机
 void setFrontierServoAngles(int servo_angle) {
-  servo_angle = constrain(servo_angle, 0, 180);
-  frontier_servo.write(frontier_servo_angle);
+    servo_angle = constrain(servo_angle, 0, 180);
+    frontier_servo.write(servo_angle);
+}
+
+// 通过角度控制舵机
+void setServoAngles(int s1, int s2) {
+  // s1 前档舵
+  setFrontierServoAngles(s1);
+ 
+  // s2 摄像头舵机
+  setCarmeraFixServoAngles(s2);
+}
+
+// 退出追踪模式
+void cancel_trace_mode(){
+  trace_mode = false;
+  joyx_servo = 9999;
+  setLEDColor(CRGB::Black);
+  leg_height_base = original_leg_height_base; // 上升
+  setFrontierServoAngles(0);
 }

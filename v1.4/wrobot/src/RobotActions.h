@@ -95,4 +95,28 @@ ActionStep step_left[] = {
 };
 RobotAction action_step_left = CREATE_ACTION("action_step_left", step_left);
 
+
+ActionStep step_turn_right[] = {
+  // {左+右-，前+后-，跳跃，平衡20左-右+，高度20升-降+，持续时间, 停顿时间0，
+  { -100, 0, 0, 0, -10, 50, 0,  -1, -1, -1, -1}, 
+  END_MARKER                       // 结束标记
+};
+RobotAction action_step_turn_right = CREATE_ACTION("action_step_turn_right", step_turn_right);
+
+ActionStep step_turn_left[] = {
+  // {左+右-，前+后-，跳跃，平衡20左-右+，高度20升-降+，持续时间, 停顿时间0，
+  { 100, 0, 0, 0, -10, 50, 0,  -1, -1, -1, -1}, 
+  END_MARKER                       // 结束标记
+};
+RobotAction action_step_turn_left = CREATE_ACTION("action_step_turn_left", step_turn_left);
+
+
+ActionStep step_forward[] = {
+  // {左+右-，前+后-，跳跃，平衡20左-右+，高度20升-降+，持续时间, 停顿时间0，
+  { 0, 50, 0, 0, 10, 500, 0,  -1, -1, -1, -1}, 
+  END_MARKER                       // 结束标记
+};
+RobotAction action_step_forward = CREATE_ACTION("action_step_forward", step_forward);
+
+
 #endif

@@ -17,7 +17,9 @@ void serialReceiveProcess() {
       if (strchr(serial_buf, '=') != NULL) {
         parseSingleParam(serial_buf); // 处理原格式指令
       } else if (strstr(serial_buf, "S1:") != NULL && strstr(serial_buf, "S2:") != NULL) {
-        parseServoCommand(serial_buf); // 处理舵机指令
+        parseServoAngleCommand(serial_buf); // 处理舵机角度控制指令 S1:90,S2:90;
+      } else if (strstr(serial_buf, "DX:") != NULL && strstr(serial_buf, "DY:") != NULL) {
+        parseCameraDeviationCommand(serial_buf); // 处理摄像头偏差控制指令 DX:90,DY:45;
       } else if (buf_idx > 0) {
         Serial.println("指令格式错误！请使用正确格式");
       }
@@ -29,7 +31,7 @@ void serialReceiveProcess() {
 }
 
 // 添加舵机指令解析函数
-void parseServoCommand(char* cmd) {
+void parseServoAngleCommand(char* cmd) {
   char* s1Ptr = strstr(cmd, "S1:");
   char* s2Ptr = strstr(cmd, "S2:");
 
@@ -43,8 +45,26 @@ void parseServoCommand(char* cmd) {
   int angle1 = atoi(s1Ptr + 3);  // "S1:"占3个字符，跳过它们取数值
   int angle2 = atoi(s2Ptr + 3);  // "S2:"占3个字符，跳过它们取数值
 
-  // 调用摄像头舵机控制函数
-  setCameraServoAngles(angle1, angle2);
+  // 舵机控制函数
+  setServoAngles(angle1, angle2);
+ 
+}
+void parseCameraDeviationCommand(char* cmd) {
+  char* dxPtr = strstr(cmd, "DX:");
+  char* dyPtr = strstr(cmd, "DY:");
+
+  // 检查指令格式是否正确
+  if (dxPtr == NULL || dyPtr == NULL) {
+    Serial.println("摄像头指令格式错误！请使用\"DX:角度,DY:角度;\"格式（例如\"DX:90,DY:45;\"）");
+    return;
+  }
+
+  // 转换为角度数值（跳过"S1:"和"S2:"字符）
+  int dx = atoi(dxPtr + 3);  // "DX:"占3个字符，跳过它们取数值
+  int dy = atoi(dyPtr + 3);  // "DY:"占3个字符，跳过它们取数值
+
+  // 控制摄像头上下左右
+  setCameraMoveAngles(dx, dy);
  
 }
 
@@ -102,11 +122,25 @@ void parseSingleParam(char* cmd) {
   } else if (strcmp(param_name, "high_motor_target") == 0) {
     high_motor_target = param_val;
 
-  } else if (strcmp(param_name, "servo1_joyx_factor") == 0) {
-    servo1_joyx_factor = param_val;
+  } else if (strcmp(param_name, "pid_trace_joyx_p") == 0) {
+    pid_trace_joyx.P = param_val;
+  } else if (strcmp(param_name, "pid_trace_joyx_d") == 0) {
+    pid_trace_joyx.D = param_val;
 
-  } else if (strcmp(param_name, "servo2_joyy_factor") == 0) {
-    servo2_joyy_factor = param_val;
+  } else if (strcmp(param_name, "pid_trace_joyy_p") == 0) {
+    pid_trace_joyy_p = param_val;
+  } else if (strcmp(param_name, "pid_trace_joyy_d") == 0) {
+    pid_trace_joyy_d = param_val;
+
+  } else if (strcmp(param_name, "pitch_adjust") == 0) {
+    pitch_adjust = param_val;
+
+
+  // } else if (strcmp(param_name, "step_joyx") == 0) {
+  //   step_joyx = param_val;
+  // } else if (strcmp(param_name, "step_duration") == 0) {
+  //   step_duration = param_val;
+
 
   } else if (strcmp(param_name, "mac") == 0) {
     // 1. 获取传入的 MAC 字符串（注意：eq_pos+1 是字符串，不能用 atof 转浮点）
