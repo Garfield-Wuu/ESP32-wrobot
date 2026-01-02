@@ -18,6 +18,8 @@ extern PIDController pid_trace_joyx;
 extern float pid_trace_joyy_p;
 extern float pid_trace_joyy_d;
 
+extern int kick_time_limit;
+
 extern float pitch_adjust;
 
 

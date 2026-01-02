@@ -276,6 +276,7 @@ Servo cam_fix_servo;
 
 // 追踪模式
 bool trace_mode = false; // 追踪模式整体标志
+bool trace_stand_mode = false; // 原地站立追踪模式
 bool trace_ob_flag = false; // 是否追踪到位
 int joyx_servo = 9999;
 
@@ -283,21 +284,20 @@ PIDController pid_trace_joyx(0.5, 0, 0, 100000, 100);
 
 // 摄像头舵机
 int current_s2 = 90;       // 记录舵机最新角度，初始为中位
-// float pid_trace_joyy_p = 0.045f;   // P系数
-// float pid_trace_joyy_d = 0.0f;   // D系数
-
 // 摄像头舵机 PD 控制器参数
-float pid_trace_joyy_p = 0.07f;   // 比例系数（P）
+float pid_trace_joyy_p = 0.05f;   // 比例系数（P） 0.07f
 float pid_trace_joyy_d = 0.01f;    // 微分系数（D），可根据实际调试调整
 int pid_trace_joyy_output_limit = 10; // PD输出限幅（单次最大调整角度）
 int last_dy = 0;                   // 上一次的y轴偏差
 unsigned long last_dy_time = 0;    // 上一次计算偏差的时间戳
 
+unsigned long kick_time = 0; // 记录开始踢球的瞬间
+int kick_time_limit = 10; // 100ms 内，不允许再踢球
+
 void setup()
 {
   Serial.begin(115200);   // 通讯串口
   while (!Serial);     // 等待串口连接（USB串口需此逻辑）
-  Serial.println("参数调节就绪，格式：Kp=值;");
 
   Serial2.begin(1000000); // 腿部sts舵机
 
@@ -449,6 +449,14 @@ void loop()
   // 达到平衡角度后，重置重置计数器
   if( abs(LQR_angle) < 25.0f){
     fallRecoveryResetCounter = 0;
+    if( obstacle_status == "motor_go" &&  obstacle_motor_go_count > 10 
+      && !sms_sts.ReadMove(ID[0]) && !sms_sts.ReadMove(ID[1])){
+        obstacle_cancel();
+        resetZeroPoint();   
+        startLEDBlink(CRGB::Green, 100,  2 );
+       setFrontierServoAngles(0);
+
+    }
   }
   // Serial.println(String(LQR_angle));
 
@@ -1161,17 +1169,13 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
 
     // 截图键 + 向上键
     if(remoteData.btnShare && remoteData.btnDirUp && !last_btnDirUp) { 
-      int new_s2 = current_s2 + 2; // ±1°调整 测试
+      int new_s2 = current_s2 + 5; // ±1°调整 测试
       setCarmeraFixServoAngles(new_s2);  // 摄像头舵机上下运动
-      // Serial.print("new_s2:");
-      // Serial.println(new_s2);
     }
 
     // 截图键 + 向下键
     if(remoteData.btnShare && remoteData.btnDirDown && !last_btnDirDown) { 
-      int new_s2 = current_s2 - 2; // ±1°调整 测试
-      // Serial.print("new_s2:");
-      // Serial.println(new_s2);
+      int new_s2 = current_s2 - 5; // ±1°调整 测试
       setCarmeraFixServoAngles(new_s2);  // 摄像头舵机上下运动
     }
 
@@ -1277,7 +1281,7 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
   last_trigRT = trigRT;
 
   //  追踪模式 rgb：蓝色
-  if (remoteData.btnSelect && !last_btnSelect) { 
+  if (remoteData.btnSelect && !last_btnSelect && !remoteData.btnShare) { 
       trace_mode = !trace_mode;
       if (trace_mode) {
         setLEDColor(CRGB::Blue);
@@ -1294,6 +1298,24 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
         setLEDColor(CRGB::Blue);
     }
   }
+
+  //  原地站立追踪模式 rgb：蓝色
+  // if (remoteData.btnSelect && !last_btnSelect && remoteData.btnShare) { 
+  //     trace_stand_mode = !trace_stand_mode;
+  //     if (trace_stand_mode) {
+  //       setLEDColor(CRGB::Blue);
+  //     }else{
+  //       cancel_trace_mode();
+  //     }
+  // }
+  // // 已经追踪到物体 rgb：绿色
+  // if (trace_stand_mode) {
+  //   if(trace_ob_flag){ 
+  //       setLEDColor(CRGB::Green); 
+  //     }else{
+  //       setLEDColor(CRGB::Blue);
+  //   }
+  // }
 
   // 舵机中位校准 中间十字左右键同时按下
   if (calibrationOfs_flag == 0 && remoteData.btnSelect && last_btnSelect && remoteData.btnStart && last_btnStart) { 
@@ -1489,6 +1511,7 @@ void obstacle_loop()
 
       // 收缩腿
       if(obstacle_motor_go_count == 1){
+        setFrontierServoAngles(30);
         ACC[0] = ACC[1] = 250;
         Speed[0] = Speed[1] = 2500;
         Position[0] = (SERVO0_MIN + servo_down_height);
@@ -1498,16 +1521,12 @@ void obstacle_loop()
   }
 
   // 舵机收缩完毕
-  if((
-      obstacle_status == "motor_go" &&  obstacle_motor_go_count > 10 
-      && !sms_sts.ReadMove(ID[0]) && !sms_sts.ReadMove(ID[1])
-    ) || obstacle_status == "obstacle_failed"){ 
-    
-    obstacle_cancel();
-    resetZeroPoint();   
-   
-    startLEDBlink(CRGB::Green, 100,  2 );
-  }
+  // if( obstacle_status == "motor_go" &&  obstacle_motor_go_count > 10 
+  //     && !sms_sts.ReadMove(ID[0]) && !sms_sts.ReadMove(ID[1])){ 
+  //   obstacle_cancel();
+  //   resetZeroPoint();   
+  //   startLEDBlink(CRGB::Green, 100,  2 );
+  // }
 }
 
 
@@ -1529,6 +1548,7 @@ void obstacle_cancel()
 // 通过偏差deviation 控制摄像头上下左右运动
 void setCameraMoveAngles(int dx, int dy) {
 
+
   if(!trace_mode or dx == 9999 or dy == 9999){
     joyx_servo = 9999;
     trace_ob_flag = false;
@@ -1547,10 +1567,22 @@ void setCameraMoveAngles(int dx, int dy) {
     trace_ob_flag = false;
   }
 
+  // 100ms 内，不允许再踢球,摄像头强行朝上
+  if(kick_time > 0 && kick_time <= kick_time_limit){ 
+    kick_time ++;
+    setCarmeraFixServoAngles(130); 
+    return;
+  }
+  if(kick_time > kick_time_limit){ // 超过限制归零，准备下次跟踪踢球
+    kick_time = 0;
+  }
+
+
   // 正面追踪到物体，打开挡板，下降高度
   if(current_s2 < 60 && dy > -20 ){ // 球到车身下方了，打球
     setFrontierServoAngles(0); // 打球，挡板回到前方
     leg_height_base = original_leg_height_base; // 上升
+    kick_time = 1;
 
   }else if(trace_ob_flag){ // 追踪到目标
     setFrontierServoAngles(180); // 打开挡板，收到后方
@@ -1622,8 +1654,9 @@ void setServoAngles(int s1, int s2) {
 // 退出追踪模式
 void cancel_trace_mode(){
   trace_mode = false;
+  trace_stand_mode = false;
   joyx_servo = 9999;
   setLEDColor(CRGB::Black);
   leg_height_base = original_leg_height_base; // 上升
-  setFrontierServoAngles(0);
+  // setFrontierServoAngles(0);
 }

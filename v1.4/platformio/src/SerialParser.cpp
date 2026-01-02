@@ -132,6 +132,9 @@ void parseSingleParam(char* cmd) {
   } else if (strcmp(param_name, "pid_trace_joyy_d") == 0) {
     pid_trace_joyy_d = param_val;
 
+  } else if (strcmp(param_name, "kick_time_limit") == 0) {
+    kick_time_limit = param_val;
+
   } else if (strcmp(param_name, "pitch_adjust") == 0) {
     pitch_adjust = param_val;
 
