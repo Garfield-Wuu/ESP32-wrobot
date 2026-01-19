@@ -15,10 +15,17 @@ extern float dragon_joyx_factor;
 
 
 extern PIDController pid_trace_joyx;
-extern float pid_trace_joyy_p;
-extern float pid_trace_joyy_d;
+extern PIDController pid_trace_joyy;
+extern float pid_cam_p;
+extern float pid_cam_d;
 
-extern int kick_time_limit;
+extern int chase_ball_s2; 
+extern int ob_ball_dy; 
+extern int kick_ball_dy; 
+extern int kick_over_count_max; 
+
+
+extern float leg_height_base; 
 
 extern float pitch_adjust;
 
@@ -52,9 +59,25 @@ void parseSingleParam(char* cmd);
 void parseServoAngleCommand(char* cmd);
 void parseCameraDeviationCommand(char* cmd);
 
-void setServoAngles(int s1, int s2);
-void setCameraMoveAngles(int dx, int dy);
+// 踢球相关函数声明
+
+void kick_ball_loop();
+void kick_ball_main(int dx, int dy);
+
+void chase_ball(int dy);
+void kick_ball(int dy);
+void aim_ob ( int dx, int dy, String ob);
+void aim_ball(int dx, int dy);
+void aim_face ( int dx, int dy);
+
+
 void setCarmeraFixServoAngles(int servo_angle);
 void setFrontierServoAngles(int servo_angle);
+
+void setServoAngles(int s1, int s2);
+
+void cancel_trace_mode();
+
+void SerialToMaixcam(String cat, String str);
 
 #endif // SERIAL_PARSER_H

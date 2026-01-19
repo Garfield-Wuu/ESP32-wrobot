@@ -21,7 +21,7 @@ void serialReceiveProcess() {
       } else if (strstr(serial_buf, "DX:") != NULL && strstr(serial_buf, "DY:") != NULL) {
         parseCameraDeviationCommand(serial_buf); // 处理摄像头偏差控制指令 DX:90,DY:45;
       } else if (buf_idx > 0) {
-        Serial.println("指令格式错误！请使用正确格式");
+        // Serial.println("指令格式错误！请使用正确格式");
       }
       buf_idx = 0;                 // 重置缓冲区索引
     } else if (buf_idx < 31) {     // 防止缓冲区溢出
@@ -52,7 +52,7 @@ void parseServoAngleCommand(char* cmd) {
 void parseCameraDeviationCommand(char* cmd) {
   char* dxPtr = strstr(cmd, "DX:");
   char* dyPtr = strstr(cmd, "DY:");
-
+  
   // 检查指令格式是否正确
   if (dxPtr == NULL || dyPtr == NULL) {
     Serial.println("摄像头指令格式错误！请使用\"DX:角度,DY:角度;\"格式（例如\"DX:90,DY:45;\"）");
@@ -64,8 +64,8 @@ void parseCameraDeviationCommand(char* cmd) {
   int dy = atoi(dyPtr + 3);  // "DY:"占3个字符，跳过它们取数值
 
   // 控制摄像头上下左右
-  setCameraMoveAngles(dx, dy);
- 
+  kick_ball_main(dx, dy);
+
 }
 
 
@@ -128,12 +128,30 @@ void parseSingleParam(char* cmd) {
     pid_trace_joyx.D = param_val;
 
   } else if (strcmp(param_name, "pid_trace_joyy_p") == 0) {
-    pid_trace_joyy_p = param_val;
+    pid_trace_joyy.P = param_val;
   } else if (strcmp(param_name, "pid_trace_joyy_d") == 0) {
-    pid_trace_joyy_d = param_val;
+    pid_trace_joyy.D = param_val;
+  
 
-  } else if (strcmp(param_name, "kick_time_limit") == 0) {
-    kick_time_limit = param_val;
+  } else if (strcmp(param_name, "pid_cam_p") == 0) {
+    pid_cam_p = param_val;
+  } else if (strcmp(param_name, "pid_cam_d") == 0) {
+    pid_cam_d = param_val;
+
+  } else if (strcmp(param_name, "chase_ball_s2") == 0) {
+    chase_ball_s2 = param_val;
+  } else if (strcmp(param_name, "ob_ball_dy") == 0) {
+    ob_ball_dy = param_val;
+
+  } else if (strcmp(param_name, "kick_ball_dy") == 0) {
+    kick_ball_dy = param_val;
+
+  } else if (strcmp(param_name, "kick_over_count_max") == 0) {
+    kick_over_count_max = param_val;
+
+  } else if (strcmp(param_name, "leg_height_base") == 0) {
+    leg_height_base = param_val;
+
 
   } else if (strcmp(param_name, "pitch_adjust") == 0) {
     pitch_adjust = param_val;
