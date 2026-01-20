@@ -21,7 +21,9 @@ extern float pid_cam_d;
 
 extern int chase_ball_s2; 
 extern int ob_ball_dy; 
-extern int kick_ball_dy; 
+extern int place_ball_s2; 
+extern int place_kick_ball_dy; 
+extern int run_kick_ball_dy; 
 extern int kick_over_count_max; 
 
 
@@ -62,10 +64,14 @@ void parseCameraDeviationCommand(char* cmd);
 // 踢球相关函数声明
 
 void kick_ball_loop();
+void SetKickMode(String mode);
 void kick_ball_main(int dx, int dy);
 
-void chase_ball(int dy);
-void kick_ball(int dy);
+// void chase_ball(int dy);
+void chase_and_kick_ball(int dy);
+void place_kick_ball(int dy);
+void kick_ball_core();
+void ready_kick_ball();
 void aim_ob ( int dx, int dy, String ob);
 void aim_ball(int dx, int dy);
 void aim_face ( int dx, int dy);

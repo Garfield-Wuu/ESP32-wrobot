@@ -138,13 +138,18 @@ void parseSingleParam(char* cmd) {
   } else if (strcmp(param_name, "pid_cam_d") == 0) {
     pid_cam_d = param_val;
 
+  } else if (strcmp(param_name, "place_ball_s2") == 0) {
+    place_ball_s2 = param_val;
+  } else if (strcmp(param_name, "place_kick_ball_dy") == 0) {
+    place_kick_ball_dy = param_val;
+
   } else if (strcmp(param_name, "chase_ball_s2") == 0) {
     chase_ball_s2 = param_val;
+  } else if (strcmp(param_name, "run_kick_ball_dy") == 0) {
+    run_kick_ball_dy = param_val;
   } else if (strcmp(param_name, "ob_ball_dy") == 0) {
     ob_ball_dy = param_val;
 
-  } else if (strcmp(param_name, "kick_ball_dy") == 0) {
-    kick_ball_dy = param_val;
 
   } else if (strcmp(param_name, "kick_over_count_max") == 0) {
     kick_over_count_max = param_val;

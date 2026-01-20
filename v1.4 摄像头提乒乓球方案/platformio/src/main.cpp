@@ -276,8 +276,7 @@ Servo cam_fix_servo;
 
 // 追踪模式
 bool trace_mode = false; // 追踪模式整体标志
-bool kick_place_mode = false; // 原地踢球模式 aim_ball kick_ball
-bool kick_run_mode = false; // 追逐踢球模式 aim_ball chase_ball aim_face kick_ball
+String kick_mode = ""; // 原地踢球模式kick_place_mode  追逐踢球模式kick_run_mode
 String kick_status = ""; // aim_ball aim_face aim_ball_over aim_face_over kick_ball_over
 bool trace_ob_flag = false; // 是否追踪到位
 
@@ -288,11 +287,16 @@ int ob_y = 0; // 物体离图像下边缘的距离
 PIDController pid_trace_joyx(0.5, 0, 0, 100000, 100);
 PIDController pid_trace_joyy(0.2, 0, 0, 100000, 100);
 
-int chase_ball_s2 = 20;
-int ob_ball_dy = 100;
-int kick_ball_dy = 60;
-int kick_over_count = 0; // 运行踢球后技术
-int kick_over_count_max = 150;
+// 原地踢球模式的踢球
+int place_ball_s2 = 40; // 10
+int place_kick_ball_dy = -10;
+
+// 追逐球，并踢球
+int chase_ball_s2 = 30; // 20
+int run_kick_ball_dy = -5; // 20
+int ob_ball_dy = 120;
+int kick_over_count = 0; // 运行踢球后计数
+int kick_over_count_max = 150; // 运行踢球后计数最大值
 
 // 摄像头舵机
 int current_s1 = 0;       // 前档舵机实时角度
@@ -625,7 +629,7 @@ void lqr_balance_loop()
   gyro_control = pid_gyro(LQR_gyro);
  
 
-  if(kick_run_mode){
+  if(kick_mode == "kick_run_mode"){
     if(dy_to_joyy!= 9999){
       wrobot.joyy = dy_to_joyy;
     }else{
@@ -1282,13 +1286,12 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
     wrobot.jump = 1;
     back_jump_flag = 1;
   }
-  // 追逐踢球模式        @@@@@@
+  // 追逐踢球模式   @@@@@@
   if (remoteData.btnA && !last_btnA  && robot_enabled && trace_mode) { 
-    kick_run_mode = !kick_run_mode;
-    if(kick_run_mode){
-      kick_place_mode = false; // 原地踢球模式
-    }else{
-      kick_place_mode = true; // 原地踢球模式
+    if(kick_mode == "kick_place_mode"){
+      SetKickMode("kick_run_mode");
+    }else if(kick_mode == "kick_run_mode"){
+      SetKickMode("kick_place_mode");
     }
   }
   last_btnA = remoteData.btnA; 
@@ -1318,8 +1321,7 @@ void processControllerData(const XboxControllerNotificationParser& remoteData) {
   if (remoteData.btnSelect && !last_btnSelect && !remoteData.btnShare) { 
     trace_mode = !trace_mode;
     if(trace_mode){
-      kick_place_mode = true; // 原地踢球模式
-      kick_run_mode = false; // 运动踢球模式
+      SetKickMode("kick_place_mode"); // 原地踢球模式
     }else {
       cancel_trace_mode();
     }
@@ -1544,10 +1546,10 @@ void obstacle_cancel()
 
 void kick_ball_loop(){
   if(trace_mode){
-      if (kick_run_mode) { // 运动追踪模式
-        setLEDColor(CRGB::Pink); 
-      }else{
+      if (kick_mode == "kick_run_mode") { // 运动追踪模式
         setLEDColor(CRGB::Blue); 
+      }else {
+        setLEDColor(CRGB::Green); 
       }
   }
 
@@ -1561,14 +1563,6 @@ void kick_ball_loop(){
         leg_height_base = original_leg_height_base;
       }
   }
-
-    // if(kick_run_mode && last_kick_run_mode != kick_run_mode){
-    //   SerialToMaixcam("kick_mode", "kick_run_mode");
-    // }
-    // if(!kick_run_mode && last_kick_run_mode != kick_run_mode){
-    //   SerialToMaixcam("kick_mode", "kick_place_mode");
-    // }
-    // last_kick_run_mode = kick_run_mode;
 
     // 在运动踢球时，踢好球，需要有一段停止前进时间
     if(kick_over_count > 0 && kick_over_count < kick_over_count_max){
@@ -1602,66 +1596,75 @@ void kick_ball_main(int dx, int dy) {
 
     setCarmeraFixServoAngles(60); 
 
+    setFrontierServoAngles(0);
+
     return;
   }
   
- 
+  // Serial.println("s2: " + String(current_s2) + " dy: " + String(dy));
+
   // 原地踢球模式
-  if(kick_place_mode){
+  if( kick_mode == "kick_place_mode"){
     aim_ball(dx,dy);
-    kick_ball(dy);
+    place_kick_ball(dy);
   }
   
   // 运动踢球模式
-  if(kick_run_mode){
+  if(kick_mode == "kick_run_mode"){
+    
     aim_ball(dx,dy);
     
-    if(kick_over_count){ // 踢好球之后，需要向后推
+    if(kick_over_count){ // 踢好球之后阶段，后退
       dy_to_joyy = -50;
     }else{
-      chase_ball(dy);
+      chase_and_kick_ball(dy);
     }
    
-    kick_ball(dy);
   }
 
 }
 
-// 追逐球
-void chase_ball(int dy){
-    // 物体在上方 dy趋近-100
-    // 物体在下方 dy趋近 100
-    // 中间 dy=0
-    // 球已在脚下,停止向前运动
-    // Serial.println("current_s2: " + String(current_s2) + " dy: " + String(dy));
-  //  if(current_s2 < 20 && dy > 50 && dy < 120 && trace_ob_flag){ 
-   if(current_s2 < chase_ball_s2 && dy > ob_ball_dy && dy < 120 && trace_ob_flag){ 
+// 追逐球，并踢球
+void chase_and_kick_ball(int dy){
+  // 物体在中间 dy=0
+  // 物体在上方 dy趋近-100
+  // 物体在下方 dy趋近 100
+  // 已经追到球了
+  if(current_s2 < chase_ball_s2 && dy > run_kick_ball_dy  && dy < 120){ 
+
       dy_to_joyy = 9999;
-      kick_status = "chase_ball_over";
-      SerialToMaixcam("kick_status", kick_status);
+      kick_ball_core(); // 踢球
+      kick_over_count = 1; // 计数用于后退
+    
     }else{ // 通过pid 向前运动
+
       ob_y = ob_ball_dy - dy; 
       dy_to_joyy = pid_trace_joyy(ob_y);
-      kick_status = "chase_ball";
-      SerialToMaixcam("kick_status", kick_status);
+
+      ready_kick_ball(); // 准备踢球
+
     }
 }
 
-// 踢球 同时控制机身高度
-void kick_ball(int dy){
-  // if(current_s2 < 20 && dy > 20 && dy < 120){ // 球到车身下方了，打球
-  if(current_s2 < 10 && dy > kick_ball_dy && dy < 120){ // 球到车身下方了，打球
-      setFrontierServoAngles(0); // 踢球
-      leg_height_base = original_leg_height_base; // 上升
-      kick_status = "kick_ball_over";
-      SerialToMaixcam("kick_status", kick_status);
+// 原地踢球模式的踢球
+void place_kick_ball(int dy){
 
-      kick_over_count = 1; 
+  if(current_s2 < place_ball_s2 && dy > place_kick_ball_dy && dy < 120){ // 球到车身下方了，打球
+    kick_ball_core();
+  }else { // 追踪到目标
+    ready_kick_ball(); // 准备踢球
+  }
+}
 
-    }else { // 追踪到目标
-      setFrontierServoAngles(160); // 打开挡板，收到后方
-     leg_height_base = 30.0f; // 下降
-    }
+// 踢足球核心函数，控制前档舵机角度为0，使足球进入射门区域
+void kick_ball_core(){
+    setFrontierServoAngles(0); // 踢球
+    leg_height_base = original_leg_height_base; // 上升;
+}
+// 准备踢球，打开挡板，收到后方
+void ready_kick_ball(){
+    setFrontierServoAngles(100); // 打开挡板，收到后方
+    leg_height_base = 30.0f; // 下降
 }
 
 
@@ -1669,26 +1672,25 @@ void aim_ob ( int dx, int dy, String ob){
   //----- 控制左右 使小车正面是否朝向物体--------
   // 物体在左方 dx趋近-150
   // 物体在右方 dx趋近 150
-  // 中间 dx=0
-  if( abs(dx) < 50){ // 只需要一个区间
+  // 中间 dx=0 只需要一个区间 50
+  // 判断是否瞄准
+  if( abs(dx) < 50){  // 小车正面已经瞄准
+
     trace_ob_flag = true;
     dx_to_joyx = 9999; // 已经追踪到了目标，不需要再左右调整旋转
     pitch_adjust = 0.0f; // debug
-  }else{
+  
+  }else{  // 没有瞄准
     trace_ob_flag = false;
   }
 
-    // 左右旋转
+  // pid 左右旋转 瞄准目标
   if(!trace_ob_flag){ 
 
     int joyx_derection = (dx > 0) ? -1 : 1;
     dx_to_joyx = pid_trace_joyx(abs(dx)) * joyx_derection;
-    kick_status =  "aim_" + ob;
-    SerialToMaixcam("kick_status", "aim_" + ob);
     
   }else{ // 已经正面朝向物体
-    kick_status = "aim_" + ob + "_over";
-    SerialToMaixcam("kick_status", "aim_" + ob + "_over");
   }
 
   //----- 控制上下 相机舵机控制-----------
@@ -1739,8 +1741,8 @@ void setCarmeraFixServoAngles(int servo_angle) {
 }
 // 控制前档舵机
 void setFrontierServoAngles(int servo_angle) {
-  current_s1 = constrain(servo_angle, 0, 180);
-  frontier_servo.write(current_s1);
+    current_s1 = constrain(servo_angle, 0, 180);
+    frontier_servo.write(servo_angle);
 }
 
 // 通过角度控制舵机
@@ -1749,11 +1751,19 @@ void setServoAngles(int s1, int s2) {
   setCarmeraFixServoAngles(s2); // s2 摄像头舵机
 }
 
+void SerialToMaixcam(String cat, String str){
+  // if(str == "chase_ball_over" or str == "aim_face_over"){
+  //    Serial.println( cat + "=" + str + ";" );
+  // }
+   
+}
+
 // 退出追踪模式
 void cancel_trace_mode(){
   trace_mode = false;
-  kick_place_mode = false;
-  kick_run_mode = false;
+  trace_ob_flag = false;
+
+  SetKickMode("");
 
   dx_to_joyx = 9999;
   dy_to_joyy = 9999;
@@ -1764,13 +1774,8 @@ void cancel_trace_mode(){
   setLEDColor(CRGB::Black);
   leg_height_base = original_leg_height_base; // 上升
 
-  setFrontierServoAngles(0);
-
 }
 
-void SerialToMaixcam(String cat, String str){
-  // if(str == "chase_ball_over" or str == "aim_face_over"){
-  //    Serial.println( cat + "=" + str + ";" );
-  // }
-   
+void SetKickMode(String mode){
+  kick_mode = mode;
 }

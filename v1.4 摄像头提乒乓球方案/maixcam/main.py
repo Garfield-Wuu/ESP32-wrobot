@@ -4,7 +4,6 @@ from maix import uart, pinmap, time, err, gpio
 from maix import app, nn
 import traceback
 from config import *
-from test_face import *
 from test_ball import *
 
 # ------------------------------
@@ -46,20 +45,6 @@ def init_system():
         "img_width": img_width, "img_height": img_height, "image_center": image_center
     }
 
-def callback(data: list[float], len: int):
-
-    global track_mode
-
-    # 2. 找到概率最大的关键词索引
-    max_prob = max(data)  # 获取最大概率值
-    max_index = data.index(max_prob)  # 获取最大概率对应的kw索引
-
-    # 3. 判断：仅当最大概率>0时，输出对应value
-    if max_prob > 0:
-        # 根据索引映射到kw_list的value（kw0→0，kw1→1，kw2→2）
-        output_value = [0, 1, 2][max_index]
-        print(f"识别结果：{output_value}")  # 输出最终的value
-        track_mode = output_value 
 
 # ------------------------------
 # 系统执行
@@ -68,8 +53,10 @@ def callback(data: list[float], len: int):
 try:
     # 初始化系统资源
     system_resources = init_system()
+
+    update_led()
+    
     # 进入主循环
-    # trace_face_main(system_resources)
     trace_ball_main(system_resources)
 
 except Exception as e:
