@@ -16,15 +16,22 @@ extern float dragon_joyx_factor;
 
 extern PIDController pid_trace_joyx;
 extern PIDController pid_trace_joyy;
+extern PIDController pid_yaw_align;
 extern float pid_cam_p;
 extern float pid_cam_d;
 
 extern int chase_ball_s2; 
+extern int kick_back_s2; 
 extern int ob_ball_dy; 
 extern int place_ball_s2; 
 extern int place_kick_ball_dy; 
 extern int run_kick_ball_dy; 
 extern int kick_over_count_max; 
+extern int yaw_align_threshold; 
+
+extern int ready_kick_angel; 
+extern int ready_leg_height_base; 
+extern float yaw_error_coff; 
 
 
 extern float leg_height_base; 
@@ -67,22 +74,21 @@ void kick_ball_loop();
 void SetKickMode(String mode);
 void kick_ball_main(int dx, int dy);
 
-// void chase_ball(int dy);
-void chase_and_kick_ball(int dy);
-void place_kick_ball(int dy);
 void kick_ball_core();
 void ready_kick_ball();
-void aim_ob ( int dx, int dy, String ob);
-void aim_ball(int dx, int dy);
-void aim_face ( int dx, int dy);
 
+void chase_ball(int dy);
+void align_yaw_zero();
+
+void joyx_aim_ball(int dx);
+void cam_aim_ball(int dy);
 
 void setCarmeraFixServoAngles(int servo_angle);
 void setFrontierServoAngles(int servo_angle);
 
 void setServoAngles(int s1, int s2);
 
-void cancel_trace_mode();
+void cancel_kick_mode();
 
 void SerialToMaixcam(String cat, String str);
 

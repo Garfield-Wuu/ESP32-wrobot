@@ -131,6 +131,11 @@ void parseSingleParam(char* cmd) {
     pid_trace_joyy.P = param_val;
   } else if (strcmp(param_name, "pid_trace_joyy_d") == 0) {
     pid_trace_joyy.D = param_val;
+
+  } else if (strcmp(param_name, "pid_yaw_align_p") == 0) {
+    pid_yaw_align.P = param_val;
+  } else if (strcmp(param_name, "pid_yaw_align_d") == 0) {
+    pid_yaw_align.D = param_val;
   
 
   } else if (strcmp(param_name, "pid_cam_p") == 0) {
@@ -149,6 +154,17 @@ void parseSingleParam(char* cmd) {
     run_kick_ball_dy = param_val;
   } else if (strcmp(param_name, "ob_ball_dy") == 0) {
     ob_ball_dy = param_val;
+  } else if (strcmp(param_name, "ready_kick_angel") == 0) {
+    ready_kick_angel = param_val;
+  } else if (strcmp(param_name, "ready_leg_height_base") == 0) {
+    ready_leg_height_base = param_val;
+  } else if (strcmp(param_name, "yaw_align_threshold") == 0) {
+    yaw_align_threshold = param_val;
+
+  } else if (strcmp(param_name, "kick_back_s2") == 0) {
+    kick_back_s2 = param_val;
+  } else if (strcmp(param_name, "yaw_error_coff") == 0) {
+    yaw_error_coff = param_val;
 
 
   } else if (strcmp(param_name, "kick_over_count_max") == 0) {
