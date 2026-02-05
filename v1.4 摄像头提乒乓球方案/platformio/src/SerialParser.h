@@ -20,6 +20,8 @@ extern PIDController pid_yaw_align;
 extern float pid_cam_p;
 extern float pid_cam_d;
 
+extern int wrobot_height; 
+
 extern int chase_ball_s2; 
 extern int kick_back_s2; 
 extern int ob_ball_dy; 
@@ -69,6 +71,8 @@ void parseServoAngleCommand(char* cmd);
 void parseCameraDeviationCommand(char* cmd);
 
 // 踢球相关函数声明
+void setRobotMode(int mode_id);
+void parseSetRobotMode(char* cmd);
 
 void kick_ball_loop();
 void SetKickMode(String mode);

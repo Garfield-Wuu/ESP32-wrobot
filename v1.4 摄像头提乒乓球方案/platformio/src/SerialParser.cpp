@@ -6,7 +6,6 @@ char serial_buf[32];  // 存储串口接收数据
 uint8_t buf_idx = 0;  // 缓冲区索引
 
 // -------------------------- 串口接收处理函数--------------------------
-// 修改 serialReceiveProcess 函数以支持两种结束符
 void serialReceiveProcess() {
   while (Serial.available()) {
     char c = Serial.read();
@@ -16,6 +15,8 @@ void serialReceiveProcess() {
       // 判断是哪种指令格式
       if (strchr(serial_buf, '=') != NULL) {
         parseSingleParam(serial_buf); // 处理原格式指令
+      } else if (strstr(serial_buf, "MODE:") != NULL) {
+        parseSetRobotMode(serial_buf); // 通过串口设置小车模式
       } else if (strstr(serial_buf, "S1:") != NULL && strstr(serial_buf, "S2:") != NULL) {
         parseServoAngleCommand(serial_buf); // 处理舵机角度控制指令 S1:90,S2:90;
       } else if (strstr(serial_buf, "DX:") != NULL && strstr(serial_buf, "DY:") != NULL) {
@@ -68,6 +69,16 @@ void parseCameraDeviationCommand(char* cmd) {
 
 }
 
+// 添加踢球模式设置函数
+void parseSetRobotMode(char* cmd) {
+  char* modestr = strstr(cmd, "MODE:");
+  if (modestr == NULL) {
+    Serial.println("小车模式指令格式错误！请使用\"MODE:模式;\"格式（例如\"MODE:1\"）");
+    return;
+  }
+  int mode_id = atoi(modestr + 5);  // "MODE:"占5个字符，跳过它们取数值
+  setRobotMode(mode_id);
+}
 
 // -------------------------- 参数解析函数（原逻辑不变）--------------------------
 void parseSingleParam(char* cmd) {
@@ -176,6 +187,9 @@ void parseSingleParam(char* cmd) {
 
   } else if (strcmp(param_name, "pitch_adjust") == 0) {
     pitch_adjust = param_val;
+
+  } else if (strcmp(param_name, "wrobot_height") == 0) {
+    wrobot_height = param_val;
 
 
   // } else if (strcmp(param_name, "step_joyx") == 0) {

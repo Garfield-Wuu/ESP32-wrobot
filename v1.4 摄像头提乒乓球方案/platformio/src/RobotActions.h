@@ -120,3 +120,12 @@ RobotAction action_step_forward = CREATE_ACTION("action_step_forward", step_forw
 
 
 #endif
+
+
+// 增加rgb效果
+  // if (remoteData.btnShare && !last_btnShare && robot_enabled && !isExecutingAction) {
+  //   isExecutingAction = true;          // 标记开始执行动作
+  //   currentAction = &action_say_hello; // 指定执行的动作
+  //   stepStartTime = millis();          // 记录第一步开始时间
+  //   currentStepIndex = 0;              // 从第一步开始
+  // }
