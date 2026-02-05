@@ -1,4 +1,5 @@
 # 世博开源轮足机器人-TOMMY优化版
+# 非常感谢世博的开源！此项目是再此基础上一些个人优化
 
 世博轮组开源地址github:
 https://github.com/MuShibo/Micro-Wheeled_leg-Robot
