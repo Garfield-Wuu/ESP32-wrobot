@@ -190,9 +190,21 @@ int back_jump_flag = 0; // 后跳跃标志位
 int left_jump_flag = 0; // 左跳跃标志位
 int right_jump_flag = 0; // 右跳跃标志位
 
-// 越障模式
-String obstacle_status = "";
-String obstacle_level = ""; // 越障高度，low/mid/high
+// 越障模式状态机（使用枚举避免 String 比较与堆分配）
+enum ObstacleStatus {
+  OBST_STATUS_IDLE = 0,
+  OBST_STATUS_PITCH_ADJUST,
+  OBST_STATUS_PITCH_ADJUST_OVER,
+  OBST_STATUS_MOTOR_GO,
+  OBST_STATUS_FAILED
+};
+enum ObstacleLevel {
+  OBST_LEVEL_NONE = 0,
+  OBST_LEVEL_MID,
+  OBST_LEVEL_HIGH
+};
+ObstacleStatus obstacle_status = OBST_STATUS_IDLE;
+ObstacleLevel obstacle_level = OBST_LEVEL_NONE; // 越障高度
 
 bool obstacle_mode = false; // 越障模式
 unsigned long obstacle_btn_down = 0; // 0=不开启 >0开启
@@ -275,12 +287,19 @@ typedef struct
 } Wrobot;
 Wrobot wrobot;
 
+#include "WebControl.h"   // WiFi + Web 遥控模块（须在 Wrobot 定义之后包含）
+static bool webControlEnabled = false;
+enum InputMode {
+  INPUT_MODE_CONTROLLER = 0,
+  INPUT_MODE_WEB = 1
+};
+static InputMode inputMode = INPUT_MODE_CONTROLLER;
 
 void setup()
 {
   Serial.begin(115200);   // 通讯串口
   while (!Serial);     // 等待串口连接（USB串口需此逻辑）
-  Serial.println("参数调节就绪，格式：Kp=值;");
+  Serial.println("Param tuning ready, format: kp=value");
 
   Serial2.begin(1000000); // 腿部sts舵机
 
@@ -362,6 +381,20 @@ void setup()
   // Xbox手柄初始化
   xboxControllerInit();
 
+  // 上电一次性决策输入模式：
+  // 1) 手柄已连接 -> 仅手柄模式，完全禁用 WiFi/Web
+  // 2) 手柄未连接 -> 仅 Web 模式，不再进行手柄处理
+  if (xboxController.isConnected()) {
+    inputMode = INPUT_MODE_CONTROLLER;
+    webControlEnabled = false;
+    Serial.println("[Mode] Controller mode locked at boot, WiFi/Web disabled");
+  } else {
+    inputMode = INPUT_MODE_WEB;
+    webControlInit();
+    webControlEnabled = true;
+    Serial.println("[Mode] Web mode locked at boot, controller processing disabled");
+  }
+
   delay(500);
 }
 
@@ -370,11 +403,18 @@ void loop()
  serialReceiveProcess(); // 调用串口接收函数（核心修改）
 
   handleLEDBlink();       // 处理LED闪烁
-  process_xbox_notif();   // 处理xbox手柄通知
-  updateXboxVibration();  // 手柄震动状态
+  if (inputMode == INPUT_MODE_CONTROLLER) {
+    process_xbox_notif();   // 仅手柄模式时处理手柄
+    updateXboxVibration();  // 仅手柄模式时处理手柄震动状态
+  }
+
+  if (inputMode == INPUT_MODE_WEB && webControlEnabled) {
+    webControlProcess();    // 处理 HTTP 客户端请求（非阻塞）
+    applyWebControl();      // 仅 Web 模式下由网页指令接管 wrobot
+  }
   
   bat_check();            // 电压检测
-  delayMicroseconds(1500);
+  delayMicroseconds(100);
   mpu6050.update();       // IMU数据更新
 
   lqr_balance_loop();     // lqr自平衡控制
@@ -466,17 +506,17 @@ void loop()
   if(obstacle_enconter_count){
 
     // 监测前倾角度，进入motor_goforward
-    if(obstacle_status == "pitch_adjust" && LQR_angle > obstacle_pitch){ 
-       obstacle_status = "pitch_adjust_over";
+    if(obstacle_status == OBST_STATUS_PITCH_ADJUST && LQR_angle > obstacle_pitch){ 
+       obstacle_status = OBST_STATUS_PITCH_ADJUST_OVER;
     }
 
     // 向前倾倒过程
-    if(obstacle_status == "pitch_adjust" ){
+    if(obstacle_status == OBST_STATUS_PITCH_ADJUST ){
        motor1.target = motor2.target = -0.2f;
     }
 
     // 控制电机速度
-    if(obstacle_status == "motor_go"){
+    if(obstacle_status == OBST_STATUS_MOTOR_GO){
       motor1.target = motor2.target = motor_target; 
     }
 
@@ -1381,7 +1421,7 @@ void obstacle_detect() {
     
   // }else 
   if( trigRT >= 900  ){ // 红灯，最高障碍
-    obstacle_level = "high";
+    obstacle_level = OBST_LEVEL_HIGH;
     setLEDColor(CRGB::Red);
     obstacle_pitch = high_obstacle_pitch;
     servo_up_height = high_servo_up_height;
@@ -1390,7 +1430,7 @@ void obstacle_detect() {
     
 
   }else{ // 黄灯，中度障碍
-    obstacle_level = "mid";
+    obstacle_level = OBST_LEVEL_MID;
     setLEDColor(CRGB::Yellow);
     obstacle_pitch = mid_obstacle_pitch;
     servo_up_height = mid_servo_up_height;
@@ -1430,12 +1470,12 @@ void obstacle_loop()
   }
 
   // 向前倾斜
-  if (obstacle_status == "" && obstacle_enconter_count == 5){
-    obstacle_status = "pitch_adjust";
+  if (obstacle_status == OBST_STATUS_IDLE && obstacle_enconter_count == 5){
+    obstacle_status = OBST_STATUS_PITCH_ADJUST;
     obstacle_pitch_adjust_count = 1;
 
     // 如果扳机键按到底，伸长腿
-    if (obstacle_pitch_adjust_count == 1 &&  obstacle_level == "high" ){
+    if (obstacle_pitch_adjust_count == 1 &&  obstacle_level == OBST_LEVEL_HIGH ){
       ACC[0] = ACC[1] = 150;
       Speed[0] = Speed[1] = 700;
       Position[0] = (SERVO0_MIN + servo_up_height); // MAX=390
@@ -1446,8 +1486,8 @@ void obstacle_loop()
   }
    
   // motor_go:向前滚动 + 舵机收缩(shrink)
-   if( obstacle_status == "pitch_adjust_over" && !sms_sts.ReadMove(ID[0]) && !sms_sts.ReadMove(ID[1]) ){
-      obstacle_status = "motor_go";
+   if( obstacle_status == OBST_STATUS_PITCH_ADJUST_OVER && !sms_sts.ReadMove(ID[0]) && !sms_sts.ReadMove(ID[1]) ){
+      obstacle_status = OBST_STATUS_MOTOR_GO;
       obstacle_pitch_adjust_count = 0;
       obstacle_motor_go_count = 1;
       pitch_adjust = 0.0f;
@@ -1464,9 +1504,9 @@ void obstacle_loop()
 
   // 舵机收缩完毕
   if((
-      obstacle_status == "motor_go" &&  obstacle_motor_go_count > 10 
+      obstacle_status == OBST_STATUS_MOTOR_GO &&  obstacle_motor_go_count > 10 
       && !sms_sts.ReadMove(ID[0]) && !sms_sts.ReadMove(ID[1])
-    ) || obstacle_status == "obstacle_failed"){ 
+    ) || obstacle_status == OBST_STATUS_FAILED){ 
     
     obstacle_cancel();
     resetZeroPoint();   
@@ -1479,7 +1519,7 @@ void obstacle_loop()
 void obstacle_cancel()
 {
     obstacle_btn_down = 0;
-    obstacle_status = "";
+    obstacle_status = OBST_STATUS_IDLE;
     
     obstacle_enconter_count = 0;
 

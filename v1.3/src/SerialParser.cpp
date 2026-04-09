@@ -22,7 +22,7 @@ void serialReceiveProcess() {
 void parseSingleParam(char* cmd) {
   char* eq_pos = strchr(cmd, '=');  // 找到等号位置
   if (eq_pos == NULL) {             // 无等号则忽略
-    Serial.println("格式错误！需含\"=\"");
+    Serial.println("Format error: missing '='");
     return;
   }
   *eq_pos = '\0';  // 分割参数名与数值（cmd=参数名，eq_pos+1=数值）
@@ -72,10 +72,10 @@ void parseSingleParam(char* cmd) {
     high_motor_target = param_val;
 
   } else {
-    Serial.println("参数名错误！");
+    Serial.println("Parameter name error");
     return;
   }
 
   // 反馈更新结果
-  Serial.printf("更新成功：%s=%.2f\n", param_name, param_val);
+  Serial.printf("Updated: %s=%.2f\n", param_name, param_val);
 }

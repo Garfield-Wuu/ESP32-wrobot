@@ -1,2 +1,13 @@
 .pio
 test
+
+# 本地 QQ 群资料，不上传到远程仓库
+QQ群文件/
+
+# 工程内 VS Code / Cursor 本地配置（不提交）
+v1.0/.vscode/
+v1.1/.vscode/
+v1.2/.vscode/
+v1.3/.vscode/
+# 实际路径在 platformio 子目录下，不是方案根目录的 .vscode
+v1.4 摄像头提乒乓球方案/platformio/.vscode/

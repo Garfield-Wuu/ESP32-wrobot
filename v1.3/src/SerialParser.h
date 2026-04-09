@@ -2,8 +2,13 @@
 #define SERIAL_PARSER_H
 
 #include <Arduino.h>
+#ifdef __min
+#undef __min
+#endif
+#ifdef __max
+#undef __max
+#endif
 #include <SimpleFOC.h>  // 包含 PIDController 类的定义
-#include <FastLED.h>    // 包含 CRGB 类（如果用到 LED 相关）
 
 // -------------------------- 全局对象声明（与 main.cpp 中定义一致）--------------------------
 // 这些对象在 main.cpp 中定义，此处用 extern 声明供 SerialParser 访问

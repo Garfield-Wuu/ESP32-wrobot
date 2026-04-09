@@ -7,13 +7,19 @@
 
 #include <Arduino.h>
 #include <XboxSeriesXControllerESP32_asukiaaa.hpp>
+#include <NimBLEDevice.h>
+
+#ifndef XBOX_BOOT_CONNECT_TIMEOUT_MS
+#define XBOX_BOOT_CONNECT_TIMEOUT_MS 4000
+#endif
 
 /************ 全局实体与状态变量 *************/
-XboxSeriesXControllerESP32_asukiaaa::Core xboxController("0a:27:12:5c:71:79");
+XboxSeriesXControllerESP32_asukiaaa::Core xboxController("DC:CD:18:A7:DB:79");
 XboxSeriesXHIDReportBuilder_asukiaaa::ReportBase repo;
 
 // 跟踪手柄连接状态（用于检测首次连接和断开）
 bool wasConnected = 0;  // 是否链接
+bool xboxEnabled = true; // 仅在开机连接窗口内尝试，失败后禁用
 
 // 震动状态机（关键：记录当前处于震动的哪个阶段）
 enum VibrateState {
@@ -33,6 +39,26 @@ extern void processControllerData(const XboxControllerNotificationParser& data);
 void xboxControllerInit() {
   xboxController.begin();
   vibrateState = VIBRATE_OFF;  // 初始化状态
+
+  // 仅在开机阶段尝试一次连接，超时则关闭 BLE 扫描并交给 Web 全权接管
+  unsigned long t0 = millis();
+  while (millis() - t0 < XBOX_BOOT_CONNECT_TIMEOUT_MS) {
+    xboxController.onLoop();
+    if (xboxController.isConnected() && !xboxController.isWaitingForFirstNotification()) {
+      xboxEnabled = true;
+      Serial.println("[Xbox] Controller connected, controller mode enabled");
+      return;
+    }
+    delay(20);
+  }
+
+  xboxEnabled = false;
+  if (NimBLEDevice::getInitialized()) {
+    auto scan = NimBLEDevice::getScan();
+    if (scan && scan->isScanning()) scan->stop();
+    NimBLEDevice::deinit(true);
+  }
+  Serial.println("[Xbox] Boot connect timeout, BLE deinit, switch to Web control");
 }
 
 // 非阻塞震动状态更新（必须在主循环中调用）
@@ -118,6 +144,7 @@ void XboxtrigRTVibration( unsigned long duration = 300) {
 }
 
 void process_xbox_notif() {
+  if (!xboxEnabled) return;
   xboxController.onLoop();
   if (xboxController.isConnected() && !xboxController.isWaitingForFirstNotification()) {
     if(!wasConnected){ // 原来未链接，现在链接成功
