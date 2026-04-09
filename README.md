@@ -1,6 +1,12 @@
-> **说明（本仓库维护者）**  
-> 本仓库是在 [TOMMY / myperworld 的 Gitee 工程](https://gitee.com/myperworld/wrobot) 基础上进行的二次开发与个人修改，**并非**原仓库的官方分支。  
-> 原作者说明、链接与更新日志等均保留在下方，便于溯源与致谢。
+> **本 GitHub 仓库说明（维护者）**  
+> 本仓库在 [TOMMY / myperworld 的 Gitee：wrobot](https://gitee.com/myperworld/wrobot) 基础上做二次开发，**不是** Gitee 官方镜像或原作者代管仓库。  
+>   
+> **维护者在本仓库中的主要改动（以 `v1.3` 为主，详见 [`v1.3/README.md`](v1.3/README.md)）**  
+> - WiFi/Web：STA 连路由器、AP 热点配网、内嵌控制页与配网页；上电一次性判定手柄模式或 Web 模式（互斥）。  
+> - 修复 Preferences/NVS 首次读写；主循环对 Web 请求节流；越障状态机由 `String` 改为 `enum`。  
+> - `platformio.ini` 使用 `min_spiffs` 增大应用分区； 
+>   
+> **以下为原作者 README 正文与历史「更新日志」**（世博 / TOMMY 原文，便于溯源。）
 
 ---
 
@@ -74,3 +80,5 @@ servo 文件夹是用于写入舵机初始化程序
 2026-01-01 v1.4实现机器人一起踢乒乓球功能，使用maixcam，离线运行。
 
 2026-01-20 v1.4 增加适配5.5g舵机方案。
+
+2026-04-10 v1.3 本 GitHub 维护版更新（**条目说明见文首「维护者改动」**，详录见 v1.3/README.md）。
