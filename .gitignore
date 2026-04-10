@@ -9,5 +9,5 @@ v1.0/.vscode/
 v1.1/.vscode/
 v1.2/.vscode/
 v1.3/.vscode/
-# 实际路径在 platformio 子目录下，不是方案根目录的 .vscode
 v1.4 摄像头提乒乓球方案/platformio/.vscode/
+v1.3/compile_commands.json
