@@ -971,7 +971,8 @@ void yaw_loop()
 
   // 2. 根据abs(wrobot.joyx)，提高PID响应，临时放大系数
   float yaw_angle_fator = 1.0f;
-  if( wrobot.joyy == 0 && abs(wrobot.joyx) > 10 && !dragon_head_mode){ // 原地打转
+  if( wrobot.joyy == 0 && abs(wrobot.joyx) > 10 && !dragon_head_mode
+      && !(inputMode == INPUT_MODE_WEB && webControlEnabled)){ // 原地打转
     yaw_angle_fator = map( abs(wrobot.joyx), 0, 100, 1.0, 2.0); 
     // 根据转向速度，智能计算wrobot.height 
     // abs(wrobot.joyx) 范围0到100，默认0，输出范围20-50,默认 30

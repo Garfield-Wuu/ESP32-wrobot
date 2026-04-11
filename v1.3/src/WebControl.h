@@ -46,6 +46,7 @@
 struct WebControlState {
   int  joyx      = 0;      // 左右转向 -100~100
   int  joyy      = 0;      // 前后移动 -100~100
+  int  height    = 40;     // 机身高度 30~50
   bool btnStand  = false;  // 边沿触发：起立
   bool btnSit    = false;  // 边沿触发：坐下
   bool btnUp     = false;  // 触发 action_step_up
@@ -54,6 +55,12 @@ struct WebControlState {
   bool btnRight  = false;  // 触发 action_step_right
   bool btnHello  = false;  // 触发 action_say_hello
   bool btnJump   = false;  // 原地跳跃
+  bool btnJumpF  = false;  // 前跳
+  bool btnJumpB  = false;  // 后跳
+  bool btnJumpL  = false;  // 左跳
+  bool btnJumpR  = false;  // 右跳
+  bool btnSuper  = false;  // 超平衡开关
+  bool btnReset  = false;  // 姿态参数还原
   unsigned long lastCmdMs = 0;
 };
 WebControlState webState;
@@ -64,82 +71,42 @@ static bool web_is_ap_mode = false;
 
 // ─── 控制页面 HTML（PROGMEM，约 2.8 KB Flash）────────────────────────────────
 static const char HTML_CONTROL[] PROGMEM = R"rawliteral(
-<!DOCTYPE html>
-<html lang="zh">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<!DOCTYPE html><html lang="zh"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>WRobot 控制</title>
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{background:#1a1a2e;color:#eee;font-family:sans-serif;text-align:center;margin:0;padding:8px;user-select:none}
-h2{color:#00d4ff;margin:4px 0 8px}
-#status{background:#16213e;border-radius:10px;padding:8px 12px;margin:0 auto 8px;max-width:420px;font-size:13px;line-height:1.8}
-.row{display:flex;justify-content:center;gap:8px;margin:6px 0;flex-wrap:wrap}
-button{background:#0f3460;color:#fff;border:none;border-radius:10px;padding:12px 14px;font-size:14px;cursor:pointer;touch-action:manipulation;min-width:72px;font-weight:600}
-button:active{background:#e94560}
-.g{background:#27ae60}.r{background:#c0392b}.p{background:#8e44ad}.o{background:#d35400}
-#joyarea{position:relative;width:190px;height:190px;background:#16213e;border-radius:50%;margin:8px auto;touch-action:none;border:2px solid #0f3460}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{background:#1a1a2e;color:#eee;font-family:sans-serif;text-align:center;margin:0;padding:8px;user-select:none}
+h2{color:#00d4ff;margin:4px 0 8px}#status{background:#16213e;border-radius:10px;padding:8px 10px;margin:0 auto 8px;max-width:420px;font-size:13px;line-height:1.6}
+.row{display:flex;justify-content:center;gap:8px;margin:6px 0;flex-wrap:wrap}.small{font-size:12px;color:#bbb}
+button{background:#0f3460;color:#fff;border:none;border-radius:10px;padding:10px 12px;font-size:14px;cursor:pointer;touch-action:manipulation;min-width:72px;font-weight:600}
+button:active{background:#e94560}.g{background:#27ae60}.r{background:#c0392b}.o{background:#d35400}.p{background:#8e44ad}
+#joy{position:relative;width:190px;height:190px;background:#16213e;border-radius:50%;margin:8px auto;border:2px solid #0f3460;touch-action:none}
 #knob{position:absolute;width:72px;height:72px;background:#00d4ff;border-radius:50%;top:59px;left:59px;opacity:.85;pointer-events:none}
-.divider{border:none;border-top:1px solid #0f3460;margin:8px auto;max-width:420px}
-</style>
-</head>
-<body>
+input[type=range]{width:100%;max-width:360px}hr{border:none;border-top:1px solid #0f3460;margin:8px auto;max-width:420px}
+</style></head><body>
 <h2>WRobot 控制台</h2>
-<div id="status">正在连接...</div>
-
-<div class="row">
-  <button class="g" id="bstand" onpointerdown="sendBtn('btnStand')">起立</button>
-  <button class="r" id="bsit"   onpointerdown="sendBtn('btnSit')">坐下</button>
-</div>
-
-<div id="joyarea"><div id="knob"></div></div>
-
-<hr class="divider">
-<div class="row">
-  <button onpointerdown="sendBtn('btnUp')">升高</button>
-  <button onpointerdown="sendBtn('btnDown')">降低</button>
-  <button onpointerdown="sendBtn('btnLeft')">左摆</button>
-  <button onpointerdown="sendBtn('btnRight')">右摆</button>
-</div>
-<div class="row">
-  <button class="o" onpointerdown="sendBtn('btnHello')">招手</button>
-  <button class="p" onpointerdown="sendBtn('btnJump')">跳跃</button>
-</div>
-
+<div id="status">连接中...</div>
+<div class="row"><button class="g" onpointerdown="btn('btnStand')">起立</button><button class="r" onpointerdown="btn('btnSit')">坐下</button><button onpointerdown="btn('btnReset')">重置</button><button class="o" onpointerdown="btn('btnSuper')">超平衡</button></div>
+<div id="joy"><div id="knob"></div></div>
+<div class="small">高度: <span id="hv">40</span></div>
+<div><input id="h" type="range" min="30" max="50" step="1" value="40"></div>
+<hr>
+<div class="row"><button onpointerdown="btn('btnUp')">升高动作</button><button onpointerdown="btn('btnDown')">降低动作</button><button onpointerdown="btn('btnLeft')">左摆动作</button><button onpointerdown="btn('btnRight')">右摆动作</button></div>
+<div class="row"><button class="o" onpointerdown="btn('btnHello')">招手</button><button class="p" onpointerdown="btn('btnJump')">原地跳</button><button class="p" onpointerdown="btn('btnJumpF')">前跳</button><button class="p" onpointerdown="btn('btnJumpB')">后跳</button><button class="p" onpointerdown="btn('btnJumpL')">左跳</button><button class="p" onpointerdown="btn('btnJumpR')">右跳</button></div>
 <script>
-var jx=0,jy=0,drag=false;
-var area=document.getElementById('joyarea');
-var knob=document.getElementById('knob');
-var statusEl=document.getElementById('status');
-var cx=95,cy=95,R=78,r=36;
-var lastSentX=999,lastSentY=999,lastStatusAt=0;
-function clip(dx,dy){var d=Math.sqrt(dx*dx+dy*dy);if(d>R){dx=dx/d*R;dy=dy/d*R;}return{x:dx,y:dy};}
-function moveKnob(px,py){var rc=area.getBoundingClientRect();var c=clip(px-rc.left-cx,py-rc.top-cy);jx=Math.round(c.x/R*100);jy=Math.round(-c.y/R*100);knob.style.left=(cx+c.x-r)+'px';knob.style.top=(cy+c.y-r)+'px';}
-function resetKnob(){jx=0;jy=0;knob.style.left=(cx-r)+'px';knob.style.top=(cy-r)+'px';}
-area.addEventListener('pointerdown',function(e){drag=true;area.setPointerCapture(e.pointerId);moveKnob(e.clientX,e.clientY);});
-area.addEventListener('pointermove',function(e){if(drag)moveKnob(e.clientX,e.clientY);});
-area.addEventListener('pointerup',function(){drag=false;resetKnob();});
-area.addEventListener('pointercancel',function(){drag=false;resetKnob();});
-function sendBtn(b){
-  fetch('/api/cmd?'+b+'=1&joyx='+jx+'&joyy='+jy).catch(function(){});
-}
-setInterval(function(){
-  if(jx!==lastSentX || jy!==lastSentY){
-    lastSentX=jx; lastSentY=jy;
-    fetch('/api/cmd?joyx='+jx+'&joyy='+jy).catch(function(){});
-  }
-  var now=Date.now();
-  if(now-lastStatusAt>1000){
-    lastStatusAt=now;
-    fetch('/api/status').then(function(r){return r.json();}).then(function(d){
-      statusEl.textContent='角度 '+d.angle.toFixed(1)+'°  电量 '+d.bat.toFixed(2)+'V  状态 '+(d.enabled?'站立':'坐下');
-    }).catch(function(){});
-  }
-},150);
-</script>
-</body>
-</html>
+var jx=0,jy=0,drag=0,h=40,lx=999,ly=999,lh=999,ls=0,area=document.getElementById('joy'),kn=document.getElementById('knob'),st=document.getElementById('status'),hv=document.getElementById('hv'),hs=document.getElementById('h');
+var cx=95,cy=95,R=78,r=36; function clip(dx,dy){var d=Math.sqrt(dx*dx+dy*dy);if(d>R){dx=dx/d*R;dy=dy/d*R;}return{x:dx,y:dy};}
+function move(px,py){var rc=area.getBoundingClientRect(),c=clip(px-rc.left-cx,py-rc.top-cy);jx=Math.round(c.x/R*100);jy=Math.round(-c.y/R*100);kn.style.left=(cx+c.x-r)+'px';kn.style.top=(cy+c.y-r)+'px';}
+function reset(){jx=0;jy=0;kn.style.left=(cx-r)+'px';kn.style.top=(cy-r)+'px';}
+function send(extra){fetch('/api/cmd?joyx='+jx+'&joyy='+jy+'&height='+h+(extra?('&'+extra):'')).catch(function(){});}
+function btn(k){send(k+'=1');}
+hs.addEventListener('input',function(){h=parseInt(hs.value,10)||40;hv.textContent=h;});
+area.addEventListener('pointerdown',function(e){drag=1;area.setPointerCapture(e.pointerId);move(e.clientX,e.clientY);});
+area.addEventListener('pointermove',function(e){if(drag)move(e.clientX,e.clientY);});
+area.addEventListener('pointerup',function(){drag=0;reset();});
+area.addEventListener('pointercancel',function(){drag=0;reset();});
+setInterval(function(){if(jx!==lx||jy!==ly||h!==lh){lx=jx;ly=jy;lh=h;send('');}var n=Date.now();if(n-ls>1000){ls=n;fetch('/api/status').then(function(r){return r.json();}).then(function(d){st.textContent='角度 '+d.angle.toFixed(1)+'°  电量 '+d.bat.toFixed(2)+'V  状态 '+(d.enabled?'站立':'坐下')+'  高度 '+d.height+'  超平衡 '+(d.super?'开':'关');}).catch(function(){});}},160);
+</script></body></html>
 )rawliteral";
 
 // ─── AP 配网页面 HTML ─────────────────────────────────────────────────────────
@@ -199,6 +166,7 @@ static void handleRoot() {
 static void handleCmd() {
   if (webServer.hasArg("joyx"))  webState.joyx = constrain(webServer.arg("joyx").toInt(),  -100, 100);
   if (webServer.hasArg("joyy"))  webState.joyy = constrain(webServer.arg("joyy").toInt(),  -100, 100);
+  if (webServer.hasArg("height")) webState.height = constrain(webServer.arg("height").toInt(), 30, 50);
   if (webServer.hasArg("btnStand")  && webServer.arg("btnStand")  == "1") webState.btnStand  = true;
   if (webServer.hasArg("btnSit")    && webServer.arg("btnSit")    == "1") webState.btnSit    = true;
   if (webServer.hasArg("btnUp")     && webServer.arg("btnUp")     == "1") webState.btnUp     = true;
@@ -207,6 +175,12 @@ static void handleCmd() {
   if (webServer.hasArg("btnRight")  && webServer.arg("btnRight")  == "1") webState.btnRight  = true;
   if (webServer.hasArg("btnHello")  && webServer.arg("btnHello")  == "1") webState.btnHello  = true;
   if (webServer.hasArg("btnJump")   && webServer.arg("btnJump")   == "1") webState.btnJump   = true;
+  if (webServer.hasArg("btnJumpF")  && webServer.arg("btnJumpF")  == "1") webState.btnJumpF  = true;
+  if (webServer.hasArg("btnJumpB")  && webServer.arg("btnJumpB")  == "1") webState.btnJumpB  = true;
+  if (webServer.hasArg("btnJumpL")  && webServer.arg("btnJumpL")  == "1") webState.btnJumpL  = true;
+  if (webServer.hasArg("btnJumpR")  && webServer.arg("btnJumpR")  == "1") webState.btnJumpR  = true;
+  if (webServer.hasArg("btnSuper")  && webServer.arg("btnSuper")  == "1") webState.btnSuper  = true;
+  if (webServer.hasArg("btnReset")  && webServer.arg("btnReset")  == "1") webState.btnReset  = true;
   webState.lastCmdMs = millis();
   webServer.send(200, "application/json", "{\"ok\":1}");
 }
@@ -216,13 +190,15 @@ static void handleStatus() {
   uint32_t raw = analogRead(BAT_PIN);
   uint32_t mv  = esp_adc_cal_raw_to_voltage(raw, &adc_chars);
   float    bat = (mv * 3.97f) / 1000.0f;
-  char buf[128];
+  char buf[160];
   snprintf(buf, sizeof(buf),
-    "{\"angle\":%.2f,\"bat\":%.2f,\"enabled\":%d,\"xbox\":%d}",
+    "{\"angle\":%.2f,\"bat\":%.2f,\"enabled\":%d,\"xbox\":%d,\"height\":%d,\"super\":%d}",
     LQR_angle,
     bat,
     robot_enabled ? 1 : 0,
-    xboxController.isConnected() ? 1 : 0
+    xboxController.isConnected() ? 1 : 0,
+    wrobot.height,
+    super_balance_mode ? 1 : 0
   );
   webServer.send(200, "application/json", buf);
 }
@@ -254,11 +230,13 @@ void applyWebControl() {
   if (millis() - webState.lastCmdMs > 500) {
     wrobot.joyx = 0;
     wrobot.joyy = 0;
+    wrobot.jump = 0;
     return;
   }
 
   wrobot.joyx = webState.joyx;
   wrobot.joyy = webState.joyy;
+  wrobot.height = webState.height;
 
   // 起立（与 btnRB 逻辑等价）
   if (webState.btnStand) {
@@ -318,12 +296,47 @@ void applyWebControl() {
     webState.btnRight = webState.btnHello = false;
   }
 
-  // 原地跳跃（与 btnRS 逻辑等价）
-  if (webState.btnJump) {
+  if (webState.btnSuper) {
+    webState.btnSuper = false;
+    pid_super_balance.error_prev = 0.0f;
+    super_balance_mode = !super_balance_mode;
+    if (super_balance_mode) {
+      setLEDColor(CRGB::Blue);
+      zaccel_threshold = super_zaccel_threshold;
+      resetZeroPoint();
+    } else {
+      cancel_super_mode();
+    }
+  }
+
+  if (webState.btnReset) {
+    webState.btnReset = false;
+    roll_adjust = original_roll_adjust;
+    leg_height_base = original_leg_height_base;
+    pitch_zeropoint = original_pitch_zeropoint;
+    pitch_adjust = 0.0f;
+  }
+
+  // 跳跃触发（与手柄逻辑对应）
+  bool jumpReq = webState.btnJump || webState.btnJumpF || webState.btnJumpB || webState.btnJumpL || webState.btnJumpR;
+  if (jumpReq) {
+    bool doPlace = webState.btnJump;
+    bool doF = webState.btnJumpF;
+    bool doB = webState.btnJumpB;
+    bool doL = webState.btnJumpL;
+    bool doR = webState.btnJumpR;
     webState.btnJump = false;
+    webState.btnJumpF = false;
+    webState.btnJumpB = false;
+    webState.btnJumpL = false;
+    webState.btnJumpR = false;
     if (robot_enabled && jump_flag == 0) {
       wrobot.jump     = 1;
-      place_jump_flag = 1;
+      if (doL) left_jump_flag = 1;
+      else if (doR) right_jump_flag = 1;
+      else if (doF) forward_jump_flag = 1;
+      else if (doB) back_jump_flag = 1;
+      else if (doPlace) place_jump_flag = 1;
     }
   } else {
     wrobot.jump = 0;
